@@ -100,6 +100,10 @@ def collect_state(db_path: str | Path) -> dict:
         lots = one("SELECT COUNT(*) c FROM lots")
         gone = one("SELECT COUNT(*) c FROM lots WHERE gone_ts IS NOT NULL")
         last_poll = one("SELECT MAX(ts) m FROM equity")
+        main_cap_row = one("SELECT MIN(capital) c FROM equity")
+        eq_rows = q("SELECT ts, equity FROM equity WHERE capital=? ORDER BY ts", (main_cap_row["c"],)) \
+            if main_cap_row and main_cap_row["c"] is not None else []
+        equity_series = [{"ts": r["ts"], "equity": r["equity"]} for r in eq_rows[-600:]]
         try:
             stress_res = stress_mod.run_scenarios(db_path)
         except Exception:  # noqa: BLE001
@@ -109,6 +113,7 @@ def collect_state(db_path: str | Path) -> dict:
         except Exception:  # noqa: BLE001
             reality_res = None
         return {
+            "equity_series": equity_series,
             "stress": stress_res,
             "reality": reality_res,
             "now": time.time(),
@@ -132,6 +137,7 @@ def collect_state(db_path: str | Path) -> dict:
                 "entry": t["entry"], "exit_ask": t["exit_ask"], "expected_net": t["expected_net"],
                 "mark": t["mark"], "prob_1h": t["prob_1h"], "prob_24h": t["prob_24h"],
                 "opened_ts": t["opened_ts"],
+                "age_h": round((time.time() - (t["opened_ts"] or time.time())) / 3600.0, 2),
             } for t in deep_open],
             "recent_signals": q(
                 "SELECT id, ts, collection, model, backdrop, entry, exit_ask, expected_net, status, reason, source "

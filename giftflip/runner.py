@@ -137,6 +137,53 @@ def set_webapp_menu_button(bot: TgBot, url: str) -> None:
         print("setChatMenuButton failed:", exc, flush=True)
 
 
+def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, now: float) -> None:
+    """Batched notifications about new paper entries and closed positions (no spam)."""
+    if not chats:
+        return
+    with engine._lock:
+        rows = engine._con.execute(
+            "SELECT id, collection, model, backdrop, entry, exit_ask, expected_net FROM trades WHERE id > ? ORDER BY id",
+            (state["last_trade_id"],),
+        ).fetchall()
+        closed = engine._con.execute(
+            "SELECT id, collection, pnl, exit_ts FROM trades WHERE status='closed' AND exit_ts > ? ORDER BY exit_ts",
+            (state["last_closed_ts"],),
+        ).fetchall()
+    for r in rows:
+        state["pending_trades"].append(dict(r))
+        state["last_trade_id"] = max(state["last_trade_id"], r["id"])
+    for r in closed:
+        state["pending_closed"].append(dict(r))
+        if r["exit_ts"]:
+            state["last_closed_ts"] = max(state["last_closed_ts"], r["exit_ts"])
+    if not state["pending_trades"] and not state["pending_closed"]:
+        return
+    if now - state["last_sent"] < state["interval"]:
+        return
+    lines = ["🔔 <b>Новые paper-сделки</b>"]
+    if state["pending_trades"]:
+        lines.append(f"🟢 Входов: <b>{len(state['pending_trades'])}</b>")
+        for t in state["pending_trades"][-6:]:
+            lines.append(
+                f"• {ui.esc(t['collection'][:18])} {ui.esc(t['model'][:12])}/{ui.esc(t['backdrop'][:10])} · "
+                f"{t['entry']:.2f}→{t['exit_ask']:.2f} · <b>{t['expected_net']:+.2f}</b>"
+            )
+        if len(state["pending_trades"]) > 6:
+            lines.append(f"… и ещё {len(state['pending_trades']) - 6}")
+    if state["pending_closed"]:
+        ssum = sum(c["pnl"] or 0 for c in state["pending_closed"])
+        lines.append(f"✅ Закрыто: <b>{len(state['pending_closed'])}</b> · сумма <b>{ssum:+.2f} GRAM</b>")
+        for c in state["pending_closed"][-6:]:
+            lines.append(f"• #{c['id']} {ui.esc(c['collection'][:18])} · <b>{c['pnl']:+.2f}</b>")
+    text = "\n".join(lines)
+    for cid in chats:
+        bot.send(cid, text, reply_markup=ui._kb(ui.NAV))
+    state["pending_trades"].clear()
+    state["pending_closed"].clear()
+    state["last_sent"] = now
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="giftflip.runner")
     parser.add_argument("--minutes", type=float, default=110.0)
@@ -157,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--webapp-port", type=int, default=8787, help="local dashboard port (0 = off)")
     parser.add_argument("--webapp-key", default="", help="optional access key for /api/state (?k=...)")
     parser.add_argument("--webapp-public-url", default="", help="HTTPS URL for the Telegram Mini App menu button")
+    parser.add_argument("--notify-interval", type=float, default=600.0, help="min seconds between trade notifications")
     args = parser.parse_args(argv)
 
     capitals = tuple(float(x) for x in args.capitals.split(",") if x.strip())
@@ -199,6 +247,12 @@ def main(argv: list[str] | None = None) -> int:
     deadline = started + args.minutes * 60
     last_digest = started
     offset = 0
+    with engine._lock:
+        last_trade_id = engine._con.execute("SELECT COALESCE(MAX(id),0) FROM trades").fetchone()[0]
+    notify_state = {
+        "last_trade_id": last_trade_id, "last_closed_ts": time.time(), "last_sent": 0.0,
+        "interval": args.notify_interval, "pending_trades": [], "pending_closed": [],
+    }
     print(f"runner started: {args.minutes} min, interval {args.interval}s, collections {args.collections}", flush=True)
 
     while time.time() < deadline:
@@ -267,6 +321,11 @@ def main(argv: list[str] | None = None) -> int:
                     bot.send(cid, "⏱ <b>Промежуточный отчёт</b>\n\n" + text, reply_markup=kb)
             except Exception as exc:  # noqa: BLE001
                 print("digest failed:", exc, flush=True)
+
+        try:
+            notify_new_trades(bot, engine, chats, notify_state, time.time())
+        except Exception as exc:  # noqa: BLE001
+            print("notify failed:", exc, flush=True)
 
     engine.stop()
     time.sleep(2)

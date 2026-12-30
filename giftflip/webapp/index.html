@@ -78,6 +78,9 @@
   <div class="grid kpis" id="kpis"></div>
   <div class="grid ports" id="ports"></div>
 
+  <h2>Equity</h2>
+  <div class="card" id="equity"></div>
+
   <h2>Открытые позиции</h2>
   <div class="card scroll"><table id="trades"></table></div>
 
@@ -132,10 +135,40 @@ function render(st) {
       <div class="meta">открытых позиций: ${p.open_positions}</div>
     </div>`).join('') || '<div class="card mut">нет данных портфелей</div>';
 
+  const es = st.equity_series || [];
+  if (es.length >= 2) {
+    const vals = es.map(p => p.equity);
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const W = 600, H = 90, pad = 4;
+    const pts = vals.map((v, i) => {
+      const x = pad + (W - 2 * pad) * i / (vals.length - 1);
+      const y = H - pad - (H - 2 * pad) * (max === min ? 0.5 : (v - min) / (max - min));
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    const first = vals[0], last = vals[vals.length - 1];
+    const ret = first ? ((last / first - 1) * 100) : 0;
+    $('#equity').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
+        <div class="lbl">Капитал (последний портфель) · ${es.length} точек</div>
+        <div class="${cls(ret)}" style="font-weight:700;font-variant-numeric:tabular-nums">${num(last,2)} GRAM · ${num(ret,2,true)}%</div>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:90px;display:block">
+        <defs><linearGradient id="eqg" x1="0" x2="1">
+          <stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+        <polyline points="${pts}" fill="none" stroke="url(#eqg)" stroke-width="2.5"
+          stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>
+      <div class="hint">${new Date(es[0].ts*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})} →
+        ${new Date(es[es.length-1].ts*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})} ·
+        min ${num(min,2)} · max ${num(max,2)}</div>`;
+  } else {
+    $('#equity').innerHTML = '<span class="mut">данных пока мало</span>';
+  }
+
   const ot = st.open_trades || [];
   $('#trades').innerHTML = `
     <thead><tr><th class="l">#</th><th class="l">Коллекция</th><th class="l">Пара</th>
-      <th>Вход</th><th>Цель</th><th>Ожид.</th><th>Mark</th><th>P24ч</th></tr></thead>
+      <th>Вход</th><th>Цель</th><th>Ожид.</th><th>Mark</th><th>P24ч</th><th>Возр.,ч</th></tr></thead>
     <tbody>${ot.map(x => `<tr>
       <td class="l mut">${x.id}</td>
       <td class="l name">${esc(x.collection)}</td>
@@ -144,7 +177,8 @@ function render(st) {
       <td class="${cls(x.expected_net)}">${num(x.expected_net,2,true)}</td>
       <td>${num(x.mark)}</td>
       <td>${x.prob_24h == null ? '—' : Math.round(x.prob_24h*100)+'%'}</td>
-    </tr>`).join('') || '<tr><td colspan="8" class="l mut">открытых позиций нет</td></tr>'}</tbody>`;
+      <td>${x.age_h == null ? '—' : num(x.age_h,1)}</td>
+    </tr>`).join('') || '<tr><td colspan="9" class="l mut">открытых позиций нет</td></tr>'}</tbody>`;
 
   const cols = st.collections || [];
   $('#cols').innerHTML = `
