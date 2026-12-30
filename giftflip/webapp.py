@@ -1,0 +1,211 @@
+"""Local web dashboard + JSON API for GiftFlip (stdlib only).
+
+Run standalone:
+  python -m giftflip.webapp --db data/giftflip_bot_night.db --port 8787
+or it is started automatically by runner with --webapp-port.
+
+Open http://127.0.0.1:8787/ in a browser. Can also be used as a Telegram Mini App
+if served over HTTPS (set --webapp-public-url in runner / menu button).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sqlite3
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import stress as stress_mod
+
+HERE = Path(__file__).resolve().parent
+STATIC_FILE = HERE / "webapp" / "index.html"
+
+
+def _hazard(con: sqlite3.Connection, cid: str, haircut: float = 0.5) -> float:
+    rows = con.execute(
+        "SELECT first_seen_ts, gone_ts, floor_at_first FROM lots WHERE collection_id=?", (cid,)
+    ).fetchall()
+    now = time.time()
+    events = 0
+    lot_hours = 0.0
+    for r in rows:
+        if not r["floor_at_first"]:
+            continue
+        end = r["gone_ts"] or now
+        lot_hours += max(0.0, (end - r["first_seen_ts"]) / 3600.0)
+        if r["gone_ts"]:
+            events += 1
+    if events >= 3 and lot_hours > 0.5:
+        return max(0.01, (events / lot_hours) * haircut)
+    col = con.execute("SELECT sales_24h, listed FROM collections WHERE id=?", (cid,)).fetchone()
+    if col and col["listed"]:
+        turnover = min(0.95, col["sales_24h"] / col["listed"])
+        return max(0.01, -math.log(1 - turnover) / 24.0 * 3.0)
+    return 0.05
+
+
+def collect_state(db_path: str | Path) -> dict:
+    con = sqlite3.connect(str(db_path), timeout=10)
+    con.row_factory = sqlite3.Row
+    try:
+        q = lambda sql, p=(): [dict(r) for r in con.execute(sql, p)]  # noqa: E731
+        one = lambda sql, p=(): con.execute(sql, p).fetchone()  # noqa: E731
+
+        sig_by_status = {r["status"]: r["c"] for r in q("SELECT status, COUNT(*) c FROM signals GROUP BY status")}
+        total_sig = sum(sig_by_status.values())
+        filled = int(sig_by_status.get("filled", 0))
+        missed = int(sig_by_status.get("missed", 0))
+        fill_rate = (filled / (filled + missed) * 100) if (filled + missed) else None
+        missed_reasons = {
+            r["reason"] or "?": r["c"]
+            for r in q("SELECT reason, COUNT(*) c FROM signals WHERE status='missed' GROUP BY reason")
+        }
+        trades = q("SELECT * FROM trades")
+        open_trades = [t for t in trades if t["status"] == "open"]
+        closed_trades = [t for t in trades if t["status"] == "closed"]
+        pnls = [t["pnl"] for t in closed_trades if t["pnl"] is not None]
+        realized = sum(pnls) if pnls else 0.0
+        unrealized = sum((t["mark"] or t["entry"]) * (1 - t["fee"]) - t["entry"] for t in open_trades)
+        exp_nets = [t["expected_net"] for t in trades]
+        ev24 = [t["prob_24h"] * t["expected_net"] for t in trades]
+        wins = sum(1 for x in pnls if x > 0)
+
+        ports = []
+        for r in q(
+            "SELECT e.capital, e.equity, e.open_positions, e.ts, e.cash, e.positions_value FROM equity e "
+            "JOIN (SELECT capital, MAX(ts) mts FROM equity GROUP BY capital) m "
+            "ON e.capital=m.capital AND e.ts=m.mts ORDER BY e.capital"
+        ):
+            ports.append({
+                "capital": r["capital"], "equity": r["equity"], "open_positions": r["open_positions"],
+                "return_pct": (r["equity"] / r["capital"] - 1) * 100 if r["capital"] else None,
+                "ts": r["ts"],
+            })
+
+        cols = []
+        for c in q("SELECT * FROM collections ORDER BY sales_24h DESC"):
+            cols.append({
+                "id": c["id"], "name": c["name"], "floor": c["floor"], "vwap": c["vwap_24h"],
+                "sales24": c["sales_24h"], "listed": c["listed"], "avg_sale_1h": c["avg_sale_1h"],
+                "turnover": (c["sales_24h"] / c["listed"]) if c["listed"] else None,
+                "hazard": round(_hazard(con, c["id"]), 4),
+            })
+
+        deep_open = sorted(open_trades, key=lambda t: -(t["expected_net"] or 0))[:30]
+        lots = one("SELECT COUNT(*) c FROM lots")
+        gone = one("SELECT COUNT(*) c FROM lots WHERE gone_ts IS NOT NULL")
+        last_poll = one("SELECT MAX(ts) m FROM equity")
+        try:
+            stress_res = stress_mod.run_scenarios(db_path)
+        except Exception:  # noqa: BLE001
+            stress_res = None
+        return {
+            "stress": stress_res,
+            "now": time.time(),
+            "last_poll_ts": last_poll["m"] if last_poll else None,
+            "signals": {
+                "total": total_sig, "by_status": sig_by_status, "filled": filled, "missed": missed,
+                "fill_rate": fill_rate, "missed_reasons": missed_reasons,
+            },
+            "trades": {
+                "total": len(trades), "open": len(open_trades), "closed": len(closed_trades),
+                "realized": realized, "unrealized": unrealized,
+                "win_rate": (wins / len(pnls) * 100) if pnls else None,
+                "avg_expected": (sum(exp_nets) / len(exp_nets)) if exp_nets else None,
+                "avg_ev24": (sum(ev24) / len(ev24)) if ev24 else None,
+                "closed_avg": (sum(pnls) / len(pnls)) if pnls else None,
+            },
+            "portfolios": ports,
+            "collections": cols,
+            "open_trades": [{
+                "id": t["id"], "collection": t["collection"], "model": t["model"], "backdrop": t["backdrop"],
+                "entry": t["entry"], "exit_ask": t["exit_ask"], "expected_net": t["expected_net"],
+                "mark": t["mark"], "prob_1h": t["prob_1h"], "prob_24h": t["prob_24h"],
+                "opened_ts": t["opened_ts"],
+            } for t in deep_open],
+            "recent_signals": q(
+                "SELECT id, ts, collection, model, backdrop, entry, exit_ask, expected_net, status, reason, source "
+                "FROM signals ORDER BY id DESC LIMIT 25"
+            ),
+            "lots": {"tracked": lots["c"], "gone": gone["c"]},
+            "errors": one("SELECT COUNT(*) c FROM events WHERE kind='error'")["c"],
+        }
+    finally:
+        con.close()
+
+
+class _Handler(BaseHTTPRequestHandler):
+    db_path: str = ""
+    access_key: str | None = None
+
+    def _send(self, code: int, body: bytes, ctype: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj, code: int = 200) -> None:
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def do_GET(self) -> None:  # noqa: N802
+        p = urlparse(self.path)
+        if p.path in ("/", "/index.html"):
+            try:
+                html = STATIC_FILE.read_text(encoding="utf-8")
+            except OSError:
+                self._send(500, b"index.html missing", "text/plain; charset=utf-8")
+                return
+            self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        if p.path == "/api/state":
+            if self.access_key:
+                k = (parse_qs(p.query).get("k") or [""])[0]
+                if k != self.access_key:
+                    self._json({"error": "forbidden"}, 403)
+                    return
+            try:
+                self._json(collect_state(self.db_path))
+            except Exception as exc:  # noqa: BLE001
+                self._json({"error": str(exc)}, 500)
+            return
+        self._json({"error": "not found"}, 404)
+
+    def log_message(self, fmt, *args) -> None:  # noqa: A003
+        pass
+
+
+def start_webapp(db_path: str | Path, port: int = 8787, host: str = "127.0.0.1", access_key: str | None = None):
+    """Starts the dashboard in a daemon thread and returns the server object."""
+    handler = type("Handler", (_Handler,), {"db_path": str(db_path), "access_key": access_key})
+    srv = ThreadingHTTPServer((host, port), handler)
+    srv.daemon_threads = True
+    th = threading.Thread(target=srv.serve_forever, name="webapp", daemon=True)
+    th.start()
+    return srv
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="giftflip.webapp")
+    ap.add_argument("--db", default=str(HERE.parent / "data" / "giftflip_bot.db"))
+    ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--key", default=None)
+    args = ap.parse_args(argv)
+    start_webapp(args.db, port=args.port, host=args.host, access_key=args.key)
+    print(f"GiftFlip webapp: http://{args.host}:{args.port}/  (db: {args.db})")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

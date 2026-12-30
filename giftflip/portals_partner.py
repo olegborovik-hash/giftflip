@@ -1,0 +1,119 @@
+"""Portals Partner API client (needs a partner key from the Portals mini app).
+
+Auth: header `Authorization: partners <token>`.
+Base: https://portal-market.com/partners
+
+Endpoint shapes taken from https://docs.portals.tg/developers/api/ (fetched 2026-12-29).
+Write access must be enabled in the mini app (takes 24h to activate).
+"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE = "https://portal-market.com/partners"
+
+
+class PartnerError(RuntimeError):
+    def __init__(self, message: str, status: int | None = None, code: str | None = None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+class PortalsPartner:
+    def __init__(self, token: str, timeout: float = 25.0):
+        if not token:
+            raise PartnerError("empty partner token")
+        self._token = token.strip()
+        self.timeout = timeout
+
+    def _req(self, method: str, path: str, body: dict | None = None, params: dict | None = None) -> dict | None:
+        url = BASE + path
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = {
+            "Authorization": f"partners {self._token}",
+            "accept": "application/json",
+            "content-type": "application/json",
+            "user-agent": "giftflip/0.1",
+        }
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                raw = resp.read().decode("utf-8")
+                return json.loads(raw) if raw else None
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", "replace")
+            try:
+                err = json.loads(raw)
+            except ValueError:
+                err = {}
+            raise PartnerError(
+                f"{exc.code} {method} {path}: {err.get('message') or raw[:200]}",
+                exc.code,
+                err.get("code"),
+            ) from exc
+
+    # --- read ------------------------------------------------------------
+    def market_config(self) -> dict:
+        return self._req("GET", "/market/config") or {}
+
+    def wallet(self) -> dict:
+        return self._req("GET", "/users/wallets") or {}
+
+    def placed_offers(self, limit: int = 100, offset: int = 0) -> list[dict]:
+        data = self._req("GET", "/offers/placed", params={"limit": limit, "offset": offset}) or {}
+        return data.get("offers", [])
+
+    def my_collection_offers(self, collection_id: str) -> dict:
+        return self._req("GET", f"/collection-offers/{collection_id}/my") or {}
+
+    def owned_nfts(self, limit: int = 50, offset: int = 0) -> dict:
+        return self._req("GET", "/nfts/owned", params={"limit": limit, "offset": offset}) or {}
+
+    # --- trading ---------------------------------------------------------
+    def create_offer(self, nft_id: str, offer_price: str, expiration_days: int | None = 1) -> None:
+        offer: dict = {"nft_id": nft_id, "offer_price": offer_price}
+        if expiration_days:
+            offer["expiration_days"] = expiration_days
+        self._req("POST", "/offers/", {"offer": offer})
+
+    def cancel_offer(self, offer_id: str) -> None:
+        self._req("POST", f"/offers/{offer_id}/cancel")
+
+    def create_collection_offer(
+        self,
+        collection_id: str,
+        amount: str,
+        max_nfts: int = 1,
+        attributes: list[dict] | None = None,
+        expiration_days: int | None = 1,
+    ) -> dict:
+        body: dict = {
+            "collection_id": collection_id,
+            "amount": amount,
+            "max_nfts": max_nfts,
+        }
+        if attributes:
+            body["attributes"] = attributes
+        if expiration_days:
+            body["expiration_days"] = expiration_days
+        return self._req("POST", "/collection-offers/", body) or {}
+
+    def cancel_collection_offer(self, offer_id: str) -> None:
+        self._req("POST", "/collection-offers/cancel", {"id": offer_id})
+
+    def buy_nfts(self, nft_details: list[dict]) -> dict:
+        """nft_details: [{"id": "<nft_id>", "price": "9.2"}, ...] up to 50."""
+        return self._req("POST", "/nfts", {"nft_details": nft_details}) or {}
+
+    def list_nft(self, nft_id: str, price: str) -> None:
+        self._req("POST", f"/nfts/{nft_id}/list", {"price": price})
+
+    def unlist_nft(self, nft_id: str) -> None:
+        self._req("POST", f"/nfts/{nft_id}/unlist")

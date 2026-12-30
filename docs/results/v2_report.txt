@@ -1,0 +1,45 @@
+GIFTFLIP — PAPER-СИМУЛЯЦИЯ (реальных сделок нет)
+uptime: 115 мин | опросов: 77 | коллекций: 12
+Сигналы: 76 {'filled': 65, 'missed': 9, 'pending': 2} | fill rate: 87.8%
+  пропуски: {'gone': 9}
+Сделки (paper): 65 (открыто 51, закрыто 14)
+  ожидаемая прибыль на сделку: avg +1.56 (мед. 0.90) GRAM | EV24: 1.38
+  закрытые: avg 1.33 GRAM, винрейт 100.0%, сумма 18.63
+  открытые (бумажная оценка по цели, НЕ реализовано): 82.88
+  лоты у флора: 1235 отслежено, 527 ушло
+
+Портфели по капиталу:
+      100 GRAM: сделок 11, equity 113.66, realized +1.31, open 9 (+12.35), maxDD 0.00, return +13.66%
+      250 GRAM: сделок 35, equity 301.11, realized +13.64, open 26 (+37.47), maxDD 0.00, return +20.44%
+      500 GRAM: сделок 64, equity 599.61, realized +18.63, open 50 (+80.98), maxDD 0.00, return +19.92%
+     1000 GRAM: сделок 65, equity 1101.50, realized +18.63, open 51 (+82.88), maxDD 0.00, return +10.15%
+     2000 GRAM: сделок 65, equity 2101.50, realized +18.63, open 51 (+82.88), maxDD 0.00, return +5.07%
+     5000 GRAM: сделок 65, equity 5101.50, realized +18.63, open 51 (+82.88), maxDD 0.00, return +2.03%
+
+коллекции (floor / VWAP24 / sales24 / listed / lam):
+  Creamy Bowl            floor    9.30 vwap   13.23 sales24  5063 listed  14092 lam 0.341
+  Chill Flame            floor    8.89 vwap   11.07 sales24  1669 listed   2438 lam 0.303
+  Vice Cream             floor    8.89 vwap   10.77 sales24  1597 listed   2470 lam 0.285
+  Instant Ramen          floor    8.89 vwap    9.60 sales24   940 listed   1670 lam 0.225
+  Lunar Snake            floor    8.89 vwap    9.18 sales24   940 listed   1393 lam 0.327
+  Ice Cream              floor    8.89 vwap   11.34 sales24   932 listed   2494 lam 0.198
+  Lol Pop                floor    8.89 vwap    9.79 sales24   914 listed   3294 lam 0.079
+  Myth Mask              floor   16.50 vwap   23.35 sales24   761 listed   3906 lam 0.074
+  Liberty Figure         floor   10.30 vwap   29.12 sales24   706 listed   2389 lam 0.044
+  Pool Float             floor    8.89 vwap    9.92 sales24   650 listed   1908 lam 0.110
+  Snoop Dogg             floor   11.52 vwap   21.17 sales24   623 listed   2682 lam 0.084
+  Snake Box              floor    8.89 vwap    9.28 sales24   609 listed    983 lam 0.265
+
+последние сделки:
+  #65 Ice Cream          Kiwi Sorbet   /Midnight Blu entry 8.88 ask 10.99 exp +1.89 open mark 10.99
+  #64 Chill Flame        Spring Grove  /Neon Blue    entry 8.88 ask 9.99 exp +0.91 open mark 9.99
+  #63 Lol Pop            Cherry Milk   /Amber        entry 8.88 ask 9.58 exp +0.51 open mark 9.58
+  #62 Ice Cream          Brain Freeze  /Gunship Gree entry 8.88 ask 12.89 exp +3.75 open mark 12.89
+  #61 Ice Cream          Brain Freeze  /Roman Silver entry 8.88 ask 9.99 exp +0.91 open mark 9.99
+  #60 Lunar Snake        Gold Rush     /Pistachio    entry 8.88 ask 9.99 exp +0.91 closed mark 9.99
+  #59 Instant Ramen      Shrimp        /Tactical Pin entry 8.89 ask 9.98 exp +0.89 open mark 9.98
+  #58 Snoop Dogg         Fish Hat      /Rosewood     entry 11.52 ask 15.30 exp +3.47 open mark 15.30
+  #57 Instant Ramen      Sausage Duo   /Raspberry    entry 8.89 ask 9.83 exp +0.74 open mark 9.83
+  #56 Creamy Bowl        Arcane Magic  /Chestnut     entry 9.29 ask 9.87 exp +0.38 open mark 9.87
+  #55 Creamy Bowl        Comedian      /Azure Blue   entry 9.29 ask 12.99 exp +3.44 open mark 12.99
+  #54 Creamy Bowl        Arabian Night /Persimmon    entry 9.29 ask 9.99 exp +0.50 open mark 9.99

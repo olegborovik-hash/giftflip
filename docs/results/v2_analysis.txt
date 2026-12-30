@@ -1,0 +1,60 @@
+GIFTFLIP FINAL ANALYSIS  period: 2026-12-30 12:17 — 14:10  (113 min, 1.89 h)
+
+SIGNALS: total 76  by status {'missed': 9, 'filled': 65, 'pending': 2}  by source {'pair_gap': 75, 'below_prev_floor': 1}
+  missed reasons: {'gone': 9}
+  signals/hour: 40.3; filled/hour: 34.5; missed share: 11.8%
+  median discount_pct: 11.11%  median expected_net: 0.91 GRAM
+
+PAPER TRADES: 65 (filled signals), open 51, closed 14
+  avg entry: 9.81  avg exit_ask: 11.61  avg expected net: 1.562 GRAM
+  max expected net: 7.61  median expected: 0.90
+  model P(1h) median 14%, P(6h) 60%, P(24h) 97%, P(72h) 100%
+  CLOSED: 14  avg pnl +1.330 GRAM  median +0.855  win rate 100.0%  sum +18.63 GRAM  median hold 0.37h
+  OPEN: 51  marked pnl sum +82.88, avg +1.625 GRAM
+
+PORTFOLIOS (equity snapshots from DB):
+  capital    equity      pnl    ret%    maxDD  maxDD%  taken
+      100    113.66   +13.66  +13.66     0.87    0.87     65
+      250    301.11   +51.11  +20.44     0.01    0.00     65
+      500    599.61   +99.61  +19.92     0.01    0.00     65
+     1000   1101.50  +101.50  +10.15     0.01    0.00     65
+     2000   2101.50  +101.50   +5.07     0.01    0.00     65
+     5000   5101.50  +101.50   +2.03     0.01    0.00     65
+
+EXTRAPOLATION (naive linear, same signal/fill rate; NOT a profit guarantee):
+  filled signals/hour: 34.47; avg expected net 1.562 GRAM -> unlimited capital: 827.2 trades/day = 1291.68 GRAM/day; week 9041.76 GRAM
+      100 GRAM bucket: test PnL +13.66 GRAM (113 min) -> linear day +173.89, week +1217.23 GRAM | avg entry 9.81
+      250 GRAM bucket: test PnL +51.11 GRAM (113 min) -> linear day +650.44, week +4553.07 GRAM | avg entry 9.81
+      500 GRAM bucket: test PnL +99.61 GRAM (113 min) -> linear day +1267.63, week +8873.38 GRAM | avg entry 9.81
+     1000 GRAM bucket: test PnL +101.50 GRAM (113 min) -> linear day +1291.68, week +9041.76 GRAM | avg entry 9.81
+     2000 GRAM bucket: test PnL +101.50 GRAM (113 min) -> linear day +1291.68, week +9041.76 GRAM | avg entry 9.81
+     5000 GRAM bucket: test PnL +101.50 GRAM (113 min) -> linear day +1291.68, week +9041.76 GRAM | avg entry 9.81
+
+PER COLLECTION (signals/trades):
+  Creamy Bowl              sig  24 filled  19 missed   5 avgExp  1.07 closed  8 pnl  +6.45
+  Lol Pop                  sig  11 filled   8 missed   2 avgExp  0.95 closed  1 pnl  +0.80
+  Snoop Dogg               sig   9 filled   8 missed   1 avgExp  2.82 closed  0 pnl  +0.00
+  Ice Cream                sig   8 filled   8 missed   0 avgExp  1.33 closed  0 pnl  +0.00
+  Chill Flame              sig   7 filled   6 missed   1 avgExp  1.19 closed  2 pnl  +3.76
+  Myth Mask                sig   4 filled   4 missed   0 avgExp  3.94 closed  0 pnl  +0.00
+  Vice Cream               sig   4 filled   4 missed   0 avgExp  2.00 closed  1 pnl  +2.86
+  Instant Ramen            sig   3 filled   3 missed   0 avgExp  0.84 closed  0 pnl  +0.00
+  Pool Float               sig   2 filled   1 missed   0 avgExp  3.84 closed  1 pnl  +3.84
+  Snake Box                sig   2 filled   2 missed   0 avgExp  0.64 closed  0 pnl  +0.00
+  Whip Cupcake             sig   1 filled   1 missed   0 avgExp  0.91 closed  0 pnl  +0.00
+  Lunar Snake              sig   1 filled   1 missed   0 avgExp  0.91 closed  1 pnl  +0.91
+
+COLLECTION SNAPSHOT (last poll):
+  Creamy Bowl              floor     9.30 listed  14092 sales24  5063 turnover 0.36 avg1h 11.57
+  Chill Flame              floor     8.89 listed   2438 sales24  1669 turnover 0.68 avg1h 11.30
+  Vice Cream               floor     8.89 listed   2470 sales24  1597 turnover 0.65 avg1h 9.48
+  Instant Ramen            floor     8.89 listed   1670 sales24   940 turnover 0.56 avg1h 9.22
+  Lunar Snake              floor     8.89 listed   1393 sales24   940 turnover 0.67 avg1h 9.69
+  Ice Cream                floor     8.89 listed   2494 sales24   932 turnover 0.37 avg1h 10.15
+  Lol Pop                  floor     8.89 listed   3294 sales24   914 turnover 0.28 avg1h 9.47
+  Myth Mask                floor    16.50 listed   3906 sales24   761 turnover 0.19 avg1h 21.97
+  Liberty Figure           floor    10.30 listed   2389 sales24   706 turnover 0.30 avg1h 30.18
+  Pool Float               floor     8.89 listed   1908 sales24   650 turnover 0.34 avg1h 11.93
+  Snoop Dogg               floor    11.52 listed   2682 sales24   623 turnover 0.23 avg1h 13.73
+  Snake Box                floor     8.89 listed    983 sales24   609 turnover 0.62 avg1h 8.90
+  Whip Cupcake             floor     8.89 listed   1268 sales24   593 turnover 0.47 avg1h 8.90

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GiftFlip Monitor</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root{
+    --bg:#0a0e17; --bg2:#0f1524; --card:rgba(22,30,48,.78); --line:rgba(120,140,190,.16);
+    --txt:#e8edff; --mut:#8b97b8; --acc:#7c5cff; --acc2:#22d3ee; --ok:#34d399; --bad:#f87171; --warn:#fbbf24;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:radial-gradient(1200px 700px at 15% -10%, #1a1440 0%, transparent 60%),
+    radial-gradient(900px 600px at 110% 10%, #06304a 0%, transparent 55%), var(--bg); color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; font-size:14px; line-height:1.45;}
+  .wrap{max-width:1180px;margin:0 auto;padding:18px 14px 46px}
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .logo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:22px;
+    background:linear-gradient(135deg,var(--acc),var(--acc2)); box-shadow:0 6px 24px rgba(124,92,255,.35)}
+  h1{font-size:20px;margin:0;letter-spacing:.2px}
+  .sub{color:var(--mut);font-size:12px;margin-top:2px}
+  .pill{padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:11px;color:var(--mut);background:rgba(255,255,255,.02)}
+  .pill.live{color:var(--ok);border-color:rgba(52,211,153,.35)}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:5px;
+    box-shadow:0 0 0 0 rgba(52,211,153,.6); animation:pulse 1.8s infinite}
+  @keyframes pulse{70%{box-shadow:0 0 0 8px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+  .grid{display:grid;gap:10px}
+  .kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;
+    backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px)}
+  .kpi .lbl{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.6px}
+  .kpi .val{font-size:22px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+  .kpi .hint{font-size:11px;color:var(--mut);margin-top:2px}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .mut{color:var(--mut)} .acc{color:var(--acc2)}
+  h2{font-size:14px;margin:20px 0 8px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.8px}
+  .ports{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+  .port{text-align:left}
+  .port .cap{font-size:12px;color:var(--mut)}
+  .port .eq{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+  .port .ret{font-size:12px;font-weight:600}
+  .port .meta{font-size:11px;color:var(--mut);margin-top:4px}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  th{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;font-weight:600;
+    text-align:right;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th:first-child, td:first-child{text-align:left}
+  td{padding:6px 8px;border-bottom:1px solid rgba(120,140,190,.08);text-align:right;font-size:13px;white-space:nowrap}
+  td.l, th.l{text-align:left}
+  tr:hover td{background:rgba(124,92,255,.05)}
+  .scroll{overflow:auto;max-height:420px}
+  .name{font-weight:600}
+  .pair{color:var(--mut);font-size:12px}
+  .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--line)}
+  .badge.filled{color:var(--ok);border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.08)}
+  .badge.missed{color:var(--bad);border-color:rgba(248,113,113,.35);background:rgba(248,113,113,.08)}
+  .badge.pending{color:var(--warn);border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.08)}
+  footer{margin-top:26px;color:var(--mut);font-size:11px;text-align:center}
+  .err{color:var(--bad);font-size:12px;margin:8px 0}
+  @media (max-width:600px){ .wrap{padding:12px 10px 36px} .kpi .val{font-size:18px} td,th{padding:5px 6px;font-size:12px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">🎁</div>
+    <div>
+      <h1>GiftFlip Monitor</h1>
+      <div class="sub">Portals · paper-симуляция · без реальных сделок</div>
+    </div>
+    <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span class="pill live"><span class="dot"></span>live</span>
+      <span class="pill" id="upd">загрузка…</span>
+    </div>
+  </header>
+
+  <div id="err" class="err"></div>
+
+  <div class="grid kpis" id="kpis"></div>
+  <div class="grid ports" id="ports"></div>
+
+  <h2>Открытые позиции</h2>
+  <div class="card scroll"><table id="trades"></table></div>
+
+  <h2>Коллекции</h2>
+  <div class="card scroll"><table id="cols"></table></div>
+
+  <h2>Последние сигналы</h2>
+  <div class="card scroll"><table id="sigs"></table></div>
+
+  <h2>Стресс-тест (худшие сценарии)</h2>
+  <div class="card scroll"><table id="stress"></table></div>
+
+  <footer>GiftFlip · данные обновляются каждые 10 секунд · <span id="ts"></span></footer>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = (v, d=2, sign=false) => {
+  if (v === null || v === undefined) return '—';
+  const n = Number(v);
+  return (sign && n > 0 ? '+' : '') + n.toFixed(d);
+};
+const cls = v => Number(v) > 0 ? 'ok' : (Number(v) < 0 ? 'bad' : '');
+const KEY = new URLSearchParams(location.search).get('k') || '';
+
+function kpi(lbl, val, hint, valCls) {
+  return `<div class="card kpi"><div class="lbl">${lbl}</div>
+    <div class="val ${valCls||''}">${val}</div><div class="hint">${hint||''}</div></div>`;
+}
+
+function render(st) {
+  const s = st.signals, t = st.trades;
+  $('#kpis').innerHTML =
+    kpi('Сигналы', s.total, `исполнено ${s.filled} · пропущено ${s.missed}`) +
+    kpi('Fill rate', s.fill_rate == null ? '—' : num(s.fill_rate,1)+'%', 'доля исполненных сигналов', 'acc') +
+    kpi('Сделки', t.total, `открыто ${t.open} · закрыто ${t.closed}`) +
+    kpi('Realized', num(t.realized,2,true)+' GRAM', `винрейт ${t.win_rate==null?'—':num(t.win_rate,1)+'%'}`, cls(t.realized)) +
+    kpi('Бумажно', num(t.unrealized,2,true)+' GRAM', 'оценка по цели · НЕ деньги', cls(t.unrealized)) +
+    kpi('EV24', num(t.avg_ev24,2), 'P24ч × прибыль на сделку', 'acc') +
+    kpi('Лоты у флора', st.lots.tracked, `ушло с рынка: ${st.lots.gone}`);
+
+  const ports = st.portfolios || [];
+  $('#ports').innerHTML = ports.map(p => `
+    <div class="card port">
+      <div class="cap">${num(p.capital,0)} GRAM</div>
+      <div class="eq">${num(p.equity,2)}</div>
+      <div class="ret ${cls(p.return_pct)}">${num(p.return_pct,2,true)}%</div>
+      <div class="meta">открытых позиций: ${p.open_positions}</div>
+    </div>`).join('') || '<div class="card mut">нет данных портфелей</div>';
+
+  const ot = st.open_trades || [];
+  $('#trades').innerHTML = `
+    <thead><tr><th class="l">#</th><th class="l">Коллекция</th><th class="l">Пара</th>
+      <th>Вход</th><th>Цель</th><th>Ожид.</th><th>Mark</th><th>P24ч</th></tr></thead>
+    <tbody>${ot.map(x => `<tr>
+      <td class="l mut">${x.id}</td>
+      <td class="l name">${esc(x.collection)}</td>
+      <td class="l pair">${esc(x.model)} / ${esc(x.backdrop)}</td>
+      <td>${num(x.entry)}</td><td>${num(x.exit_ask)}</td>
+      <td class="${cls(x.expected_net)}">${num(x.expected_net,2,true)}</td>
+      <td>${num(x.mark)}</td>
+      <td>${x.prob_24h == null ? '—' : Math.round(x.prob_24h*100)+'%'}</td>
+    </tr>`).join('') || '<tr><td colspan="8" class="l mut">открытых позиций нет</td></tr>'}</tbody>`;
+
+  const cols = st.collections || [];
+  $('#cols').innerHTML = `
+    <thead><tr><th class="l">Коллекция</th><th>Флор</th><th>VWAP24</th><th>Продаж/24ч</th>
+      <th>Листингов</th><th>Оборот</th><th>λ/ч</th></tr></thead>
+    <tbody>${cols.map(c => `<tr>
+      <td class="l name">${esc(c.name)}</td>
+      <td>${num(c.floor)}</td><td>${num(c.vwap)}</td><td>${c.sales24}</td>
+      <td>${c.listed}</td><td>${num(c.turnover)}</td><td>${num(c.hazard,3)}</td>
+    </tr>`).join('') || '<tr><td colspan="7" class="l mut">нет коллекций</td></tr>'}</tbody>`;
+
+  const sigs = st.recent_signals || [];
+  $('#sigs').innerHTML = `
+    <thead><tr><th class="l">Время</th><th class="l">Коллекция</th><th class="l">Пара</th>
+      <th>Вход</th><th>Цель</th><th>Ожид.</th><th class="l">Статус</th></tr></thead>
+    <tbody>${sigs.map(x => `<tr>
+      <td class="l mut">${new Date(x.ts*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</td>
+      <td class="l name">${esc(x.collection)}</td>
+      <td class="l pair">${esc(x.model)} / ${esc(x.backdrop)}</td>
+      <td>${num(x.entry)}</td><td>${num(x.exit_ask)}</td>
+      <td class="${cls(x.expected_net)}">${num(x.expected_net,2,true)}</td>
+      <td class="l"><span class="badge ${esc(x.status)}">${esc(x.status)}</span></td>
+    </tr>`).join('') || '<tr><td colspan="7" class="l mut">сигналов пока нет</td></tr>'}</tbody>`;
+
+  const stx = st.stress;
+  if (stx && stx.scenarios && stx.scenarios.length) {
+    const caps = stx.scenarios[0].by_capital.map(p => p.capital);
+    $('#stress').innerHTML = `
+      <thead><tr><th class="l">Сценарий</th><th>Вход</th><th>Выход</th><th>λ×</th><th>Гор.</th>
+        <th>EV/сд.</th>${caps.map(c => `<th>P${Math.round(c)}</th>`).join('')}</tr></thead>
+      <tbody>${stx.scenarios.map(s => `<tr>
+        <td class="l name">${esc(s.name)}</td>
+        <td>+${Math.round(s.slip*100)}%</td><td>−${Math.round(s.exit_cut*100)}%</td>
+        <td>${s.lam_k}</td><td>${s.horizon_h}ч</td>
+        <td class="${cls(s.avg_ev)}">${num(s.avg_ev,2,true)}</td>
+        ${s.by_capital.map(p => `<td class="${cls(p.pnl)}">${num(p.pnl,2,true)}</td>`).join('')}
+      </tr>`).join('')}</tbody>`;
+  } else {
+    $('#stress').innerHTML = '<tbody><tr><td class="l mut">нет данных</td></tr></tbody>';
+  }
+
+  $('#upd').textContent = 'обновлено ' + new Date().toLocaleTimeString('ru-RU');
+  $('#ts').textContent = 'сервер: ' + new Date(st.now*1000).toLocaleString('ru-RU');
+  $('#err').textContent = st.errors ? `ошибок движка: ${st.errors}` : '';
+}
+
+async function tick() {
+  try {
+    const r = await fetch('api/state' + (KEY ? ('?k=' + encodeURIComponent(KEY)) : ''), {cache:'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    render(await r.json());
+  } catch (e) {
+    $('#upd').textContent = 'нет связи: ' + e.message;
+  }
+}
+tick();
+setInterval(tick, 10000);
+
+if (window.Telegram && window.Telegram.WebApp) {
+  try { const tg = window.Telegram.WebApp; tg.ready(); tg.expand(); } catch (e) {}
+}
+</script>
+</body>
+</html>

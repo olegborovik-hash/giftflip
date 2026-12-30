@@ -1,0 +1,55 @@
+GIFTFLIP FINAL ANALYSIS  period: 2026-12-30 00:41 — 02:24  (103 min, 1.72 h)
+
+SIGNALS: total 51  by status {'filled': 42, 'missed': 9}  by source {'pair_gap': 49, 'below_prev_floor': 2}
+  missed reasons: {'gone': 5, 'price_changed': 4}
+  signals/hour: 29.7; filled/hour: 24.5; missed share: 17.6%
+  median discount_pct: 12.31%  median expected_net: 1.02 GRAM
+
+PAPER TRADES: 42 (filled signals), open 38, closed 4
+  avg entry: 9.89  avg exit_ask: 11.78  avg expected net: 1.658 GRAM
+  max expected net: 4.60  median expected: 1.04
+  model P(1h) median 8%, P(6h) 39%, P(24h) 86%, P(72h) 100%
+  CLOSED: 4  avg pnl +1.482 GRAM  median +1.305  win rate 75.0%  sum +5.93 GRAM  median hold 0.13h
+  OPEN: 38  marked pnl sum +61.28, avg +1.613 GRAM
+
+PORTFOLIOS (equity snapshots from DB):
+  capital    equity      pnl    ret%    maxDD  maxDD%  taken
+      100    114.62   +14.62  +14.62     0.00    0.00     42
+      500    567.21   +67.21  +13.44     1.27    0.25     42
+     1000   1067.21   +67.21   +6.72     1.27    0.13     42
+     5000   5067.20   +67.20   +1.34     1.27    0.03     42
+
+EXTRAPOLATION (naive linear, same signal/fill rate; NOT a profit guarantee):
+  filled signals/hour: 24.45; avg expected net 1.658 GRAM -> unlimited capital: 586.8 trades/day = 973.26 GRAM/day; week 6812.80 GRAM
+      100 GRAM bucket: test PnL +14.62 GRAM (103 min) -> linear day +204.32, week +1430.22 GRAM | avg entry 9.89
+      500 GRAM bucket: test PnL +67.21 GRAM (103 min) -> linear day +939.02, week +6573.17 GRAM | avg entry 9.89
+     1000 GRAM bucket: test PnL +67.21 GRAM (103 min) -> linear day +939.02, week +6573.17 GRAM | avg entry 9.89
+     5000 GRAM bucket: test PnL +67.20 GRAM (103 min) -> linear day +939.02, week +6573.17 GRAM | avg entry 9.89
+
+PER COLLECTION (signals/trades):
+  Lol Pop                  sig   7 filled   4 missed   3 avgExp  2.00 closed  0 pnl  +0.00
+  Creamy Bowl              sig   6 filled   5 missed   1 avgExp  1.51 closed  1 pnl  +0.10
+  Ice Cream                sig   6 filled   5 missed   1 avgExp  0.90 closed  0 pnl  +0.00
+  Snoop Dogg               sig   5 filled   4 missed   1 avgExp  3.03 closed  0 pnl  +0.00
+  Liberty Figure           sig   5 filled   4 missed   1 avgExp  2.48 closed  1 pnl  -0.22
+  Instant Ramen            sig   5 filled   5 missed   0 avgExp  1.40 closed  1 pnl  +3.54
+  Vice Cream               sig   4 filled   3 missed   1 avgExp  1.19 closed  0 pnl  +0.00
+  Myth Mask                sig   4 filled   4 missed   0 avgExp  1.21 closed  0 pnl  +0.00
+  Lunar Snake              sig   4 filled   3 missed   1 avgExp  2.06 closed  0 pnl  +0.00
+  Chill Flame              sig   3 filled   3 missed   0 avgExp  0.47 closed  0 pnl  +0.00
+  Pool Float               sig   1 filled   1 missed   0 avgExp  2.00 closed  0 pnl  +0.00
+  Whip Cupcake             sig   1 filled   1 missed   0 avgExp  2.51 closed  1 pnl  +2.51
+
+COLLECTION SNAPSHOT (last poll):
+  Creamy Bowl              floor     9.20 listed  13267 sales24  5276 turnover 0.40 avg1h 12.94
+  Chill Flame              floor     8.77 listed   2634 sales24  1533 turnover 0.58 avg1h 22.54
+  Vice Cream               floor     8.75 listed   2592 sales24  1347 turnover 0.52 avg1h 12.13
+  Lol Pop                  floor     8.76 listed   3407 sales24   983 turnover 0.29 avg1h 10.85
+  Lunar Snake              floor     8.77 listed   1503 sales24   904 turnover 0.60 avg1h 8.78
+  Instant Ramen            floor     8.76 listed   1818 sales24   822 turnover 0.45 avg1h 9.08
+  Ice Cream                floor     8.77 listed   2555 sales24   798 turnover 0.31 avg1h 11.12
+  Myth Mask                floor    15.97 listed   3956 sales24   783 turnover 0.20 avg1h 21.61
+  Pool Float               floor     8.76 listed   1943 sales24   681 turnover 0.35 avg1h 9.74
+  Liberty Figure           floor    10.08 listed   2457 sales24   640 turnover 0.26 avg1h 15.31
+  Snoop Dogg               floor    11.17 listed   2676 sales24   629 turnover 0.24 avg1h 12.89
+  Whip Cupcake             floor     8.77 listed   1346 sales24   556 turnover 0.41 avg1h 8.90

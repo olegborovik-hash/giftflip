@@ -1,0 +1,25 @@
+# secrets & local config (never commit)
+.secrets/
+*.token
+env.ps1
+*.env
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+
+# runtime data & binaries
+data/
+tools/
+
+# research raw artifacts (kept locally only)
+research/kaggle-ext/
+research/gift-sniper-ext/
+research/*.zip
+research/*.html
+research/*.js
+research/*.png
+research/*.xml
+research/*.json
+research/*.txt

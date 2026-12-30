@@ -1,0 +1,775 @@
+"""Paper-trading engine for Portals gift flips.
+
+What it does (NO real purchases / sales / transfers):
+  * polls the cheapest listings of top Portals collections;
+  * detects signals: a lot priced below the previous pair floor
+    (collection + model + backdrop) or a pair whose F1 -> F2 gap covers fees;
+  * on the next poll checks whether the lot is still available (competition);
+    if yes -> opens a paper trade, if not -> marks the signal as missed;
+  * simulates the exit: T_sell ~ Exp(lambda), where lambda is estimated from
+    observed disappearance of floor-zone lots (or collection turnover fallback);
+  * marks open positions to market (current pair floor - 0.01);
+  * keeps equity / drawdown for several capital buckets.
+
+All fees come from Portals /market/config: seller commission 2%, buyer fee 0,
+offer fee 0.01 GRAM, withdrawal 0.6 GRAM (not used: relisting is on Portals).
+"""
+from __future__ import annotations
+
+import json
+import math
+import random
+import sqlite3
+import statistics
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .portals import PortalsPublic, parse_pair, parse_symbol
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS collections (
+  id TEXT PRIMARY KEY, name TEXT, floor REAL, listed INTEGER, sales_24h INTEGER,
+  day_volume REAL, avg_sale_1h REAL, vwap_24h REAL, updated_ts REAL
+);
+CREATE TABLE IF NOT EXISTS lots (
+  nft_id TEXT PRIMARY KEY,
+  collection_id TEXT, collection TEXT, model TEXT, backdrop TEXT, symbol TEXT, number INTEGER,
+  price REAL, first_seen_ts REAL, last_seen_ts REAL, listed_at_ts REAL,
+  floor_at_first REAL, gone_ts REAL, last_status TEXT
+);
+CREATE TABLE IF NOT EXISTS signals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts REAL, collection_id TEXT, collection TEXT, model TEXT, backdrop TEXT, nft_id TEXT,
+  entry REAL, exit_ask REAL, expected_net REAL, discount_pct REAL,
+  pair_depth INTEGER, turnover REAL, sales_24h INTEGER, source TEXT,
+  status TEXT DEFAULT 'pending', resolved_ts REAL, reason TEXT
+);
+CREATE TABLE IF NOT EXISTS trades (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  signal_id INTEGER, collection_id TEXT, collection TEXT, model TEXT, backdrop TEXT, nft_id TEXT,
+  entry REAL, exit_ask REAL, expected_net REAL, fee REAL,
+  opened_ts REAL, scheduled_exit_ts REAL, exit_ts REAL, exit_price REAL, pnl REAL,
+  status TEXT DEFAULT 'open', mark REAL, mark_ts REAL, lam REAL,
+  prob_1h REAL, prob_6h REAL, prob_24h REAL, prob_72h REAL
+);
+CREATE TABLE IF NOT EXISTS equity (
+  ts REAL, capital REAL, cash REAL, positions_value REAL, equity REAL, open_positions INTEGER
+);
+CREATE TABLE IF NOT EXISTS events (
+  ts REAL, kind TEXT, text TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_lots_seen ON lots(last_seen_ts);
+CREATE INDEX IF NOT EXISTS idx_trades_status ON trades(status);
+"""
+
+
+def _ts() -> float:
+    return time.time()
+
+
+def _iso_ts(value) -> float | None:
+    if not value:
+        return None
+    try:
+        from datetime import datetime
+
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+@dataclass
+class Config:
+    collections: int = 12
+    interval: float = 60.0
+    min_profit: float = 0.30
+    min_sales_24h: int = 150
+    min_turnover: float = 0.10
+    zone_pct: float = 2.0
+    capitals: tuple[float, ...] = (100.0, 250.0, 500.0, 1000.0, 2000.0, 5000.0)
+    metrics_every: int = 12
+    fee: float = 0.02
+    offer_fee: float = 0.01
+    pairs_sample: int = 4
+    pairs_pool: int = 8
+    pair_ttl: float = 900.0
+    hazard_haircut: float = 0.5  # share of floor-zone disappearances treated as sales (rest = delists/withdrawals)
+    max_gap_ratio: float = 1.5  # ignore "too good" exits: exit_ask must be <= entry * max_gap_ratio
+    max_exit_to_vwap: float = 1.5  # exit_ask must be <= VWAP(24h, real sales) * this
+
+
+class Engine:
+    def __init__(self, db_path: str | Path, cfg: Config | None = None, client: PortalsPublic | None = None):
+        self.db_path = str(db_path)
+        self.cfg = cfg or Config()
+        self.client = client or PortalsPublic()
+        self._lock = threading.RLock()
+        self._con = sqlite3.connect(self.db_path, timeout=30, check_same_thread=False)
+        self._con.row_factory = sqlite3.Row
+        self._con.executescript(SCHEMA)
+        cols = {r["name"] for r in self._con.execute("PRAGMA table_info(collections)")}
+        if "vwap_24h" not in cols:
+            self._con.execute("ALTER TABLE collections ADD COLUMN vwap_24h REAL")
+        self._con.commit()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._pair_cache: dict[tuple[str, str, str], tuple[float, list[dict]]] = {}
+        self.poll_count = 0
+        self.started_ts = _ts()
+        self.last_poll_ts: float | None = self._get_meta("last_poll_ts")
+        self.collections: list[dict] = []
+        self.last_error: str | None = None
+
+    # --- meta helpers -----------------------------------------------------
+    def _get_meta(self, key: str) -> str | None:
+        row = self._con.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def _set_meta(self, key: str, value: str) -> None:
+        self._con.execute(
+            "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+
+    def _event(self, kind: str, text: str) -> None:
+        self._con.execute("INSERT INTO events(ts,kind,text) VALUES(?,?,?)", (_ts(), kind, text))
+
+    # --- lifecycle --------------------------------------------------------
+    def start_thread(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(target=self._loop, name="engine", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.poll_once()
+            except Exception as exc:  # noqa: BLE001
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                with self._lock:
+                    self._event("error", self.last_error)
+                    self._con.commit()
+            self._stop.wait(self.cfg.interval)
+
+    # --- polling ----------------------------------------------------------
+    def _floor_zone_floors(self) -> dict[tuple[str, str, str], float]:
+        """Pair floors from the previous poll (lots active at last_poll_ts)."""
+        out: dict[tuple[str, str, str], float] = {}
+        if not self.last_poll_ts:
+            return out
+        for row in self._con.execute(
+            "SELECT collection_id, model, backdrop, MIN(last_price) AS f FROM ("
+            "  SELECT l.collection_id, l.model, l.backdrop, l.price AS last_price "
+            "  FROM lots l WHERE l.last_seen_ts = ? AND l.gone_ts IS NULL"
+            ") GROUP BY collection_id, model, backdrop",
+            (self.last_poll_ts,),
+        ):
+            out[(row["collection_id"], row["model"], row["backdrop"])] = float(row["f"])
+        return out
+
+    def poll_once(self) -> None:
+        cfg = self.cfg
+        now = _ts()
+        prev_ts = self.last_poll_ts
+
+        # 1. collections
+        cols = self.client.collections(limit=100)
+        cols.sort(key=lambda c: int(c.get("sales_24h_count") or 0), reverse=True)
+        selected = cols[: cfg.collections]
+
+        # metrics every N polls (and on the first poll)
+        metrics_map: dict[str, dict] = {}
+        if self.poll_count == 0 or self.poll_count % cfg.metrics_every == 0:
+            metrics_map = self._update_metrics(selected)
+        # VWAP of real sales (24h) per collection: fresh values + cached from DB
+        vwap_by_id: dict[str, float] = {
+            r["id"]: float(r["vwap_24h"])
+            for r in self._con.execute("SELECT id, vwap_24h FROM collections WHERE vwap_24h IS NOT NULL")
+        }
+        for cid, m in metrics_map.items():
+            if m.get("vwap"):
+                vwap_by_id[cid] = float(m["vwap"])
+        avg_by_id: dict[str, float] = {
+            r["id"]: float(r["avg_sale_1h"])
+            for r in self._con.execute("SELECT id, avg_sale_1h FROM collections WHERE avg_sale_1h IS NOT NULL")
+        }
+        for cid, m in metrics_map.items():
+            if m.get("avg"):
+                avg_by_id[cid] = float(m["avg"])
+
+        prev_floors = self._floor_zone_floors()
+        seen_ids: set[str] = set()
+        floor_zone_ids: list[str] = []
+        current_items: dict[str, dict] = {}
+        current_pairs: dict[tuple[str, str, str], list[dict]] = {}
+
+        for col in selected:
+            cid = col["id"]
+            try:
+                resp = self.client.nfts_search(cid, limit=50, offset=0, sort="price_asc")
+            except Exception as exc:  # noqa: BLE001
+                self._event("warn", f"search {col.get('name')} failed: {exc}")
+                continue
+            items = [x for x in resp.get("results", []) if x.get("status") in (None, "listed")]
+            floor = float(col.get("floor_price") or 0)
+            for it in items:
+                try:
+                    price = float(it.get("price") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if price <= 0:
+                    continue
+                nid = it.get("id")
+                if not nid:
+                    continue
+                current_items[nid] = it
+                seen_ids.add(nid)
+                model, backdrop = parse_pair(it)
+                current_pairs.setdefault((cid, model, backdrop), []).append(it)
+                if floor and price <= floor * (1 + cfg.zone_pct / 100):
+                    floor_zone_ids.append(nid)
+
+        # 2. update collections table
+        for col in selected:
+            self._con.execute(
+                "INSERT INTO collections(id,name,floor,listed,sales_24h,day_volume,avg_sale_1h,vwap_24h,updated_ts) "
+                "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, floor=excluded.floor, "
+                "listed=excluded.listed, sales_24h=excluded.sales_24h, day_volume=excluded.day_volume, "
+                "avg_sale_1h=COALESCE(excluded.avg_sale_1h, collections.avg_sale_1h), "
+                "vwap_24h=COALESCE(excluded.vwap_24h, collections.vwap_24h), updated_ts=excluded.updated_ts",
+                (
+                    col["id"], col.get("name"), float(col.get("floor_price") or 0),
+                    int(col.get("listed_count") or 0), int(col.get("sales_24h_count") or 0),
+                    float(col.get("day_volume") or 0), metrics_map.get(col["id"], {}).get("avg"),
+                    metrics_map.get(col["id"], {}).get("vwap"), now,
+                ),
+            )
+        self.collections = selected
+        col_by_id = {c["id"]: c for c in selected}
+
+        # 3. signals: new/price-dropped lots below previous pair floor; pair-gap candidates
+        new_signals: list[dict] = []
+        for nid, it in current_items.items():
+            price = float(it.get("price") or 0)
+            model, backdrop = parse_pair(it)
+            cid = it.get("collection_id")
+            key = (cid, model, backdrop)
+            prev_floor = prev_floors.get(key)
+            if not prev_floor:
+                continue
+            col = col_by_id.get(cid, {})
+            if int(col.get("sales_24h_count") or 0) < cfg.min_sales_24h:
+                continue
+            listed = int(col.get("listed_count") or 0)
+            turnover = (int(col.get("sales_24h_count") or 0) / listed) if listed else 0.0
+            if turnover < cfg.min_turnover:
+                continue
+            row = self._con.execute("SELECT price, last_seen_ts FROM lots WHERE nft_id=?", (nid,)).fetchone()
+            new_or_drop = row is None or (row["last_seen_ts"] != self.last_poll_ts and row["price"] > price + 0.005)
+            # also catch a lot that was not in the previous poll's snapshot
+            if row is not None and row["last_seen_ts"] != self.last_poll_ts and row["price"] <= price + 0.005:
+                new_or_drop = False
+            if not new_or_drop:
+                continue
+            exit_ask = prev_floor - 0.01
+            expected = exit_ask * (1 - cfg.fee) - price
+            if expected < cfg.min_profit:
+                continue
+            if exit_ask > price * cfg.max_gap_ratio:
+                continue
+            vwap = vwap_by_id.get(cid)
+            if vwap and exit_ask > vwap * cfg.max_exit_to_vwap:
+                continue
+            if self._signal_exists(nid, price):
+                continue
+            sig = {
+                "ts": now, "collection_id": cid, "collection": col.get("name", "?"), "model": model,
+                "backdrop": backdrop, "nft_id": nid, "entry": price, "exit_ask": exit_ask,
+                "expected_net": expected, "discount_pct": (1 - price / prev_floor) * 100,
+                "pair_depth": len(current_pairs.get(key, [])), "turnover": turnover,
+                "sales_24h": int(col.get("sales_24h_count") or 0), "source": "below_prev_floor",
+            }
+            new_signals.append(sig)
+
+        # enrich pair books: for a few cheapest pairs per collection fetch the
+        # pair's own order book (cached), so F2 is visible even when it is not
+        # among the collection's 50 cheapest lots
+        enriched_pairs: dict[tuple[str, str, str], list[dict]] = dict(current_pairs)
+        if cfg.pairs_sample > 0:
+            by_col_pairs: dict[str, list[tuple[float, tuple[str, str, str]]]] = {}
+            for key, lots in current_pairs.items():
+                if key[0] not in col_by_id:
+                    continue
+                by_col_pairs.setdefault(key[0], []).append((min(float(x["price"]) for x in lots), key))
+            for cid, lst in by_col_pairs.items():
+                lst.sort()
+                pool: list[tuple[str, str, str]] = []
+                for _, key in lst:
+                    if key not in pool:
+                        pool.append(key)
+                    if len(pool) >= max(cfg.pairs_pool, cfg.pairs_sample):
+                        break
+                if not pool:
+                    continue
+                # rotate the window over the pool so coverage broadens over successive polls
+                start = (self.poll_count * cfg.pairs_sample) % len(pool)
+                picked = [pool[(start + i) % len(pool)] for i in range(min(cfg.pairs_sample, len(pool)))]
+                for key in picked:
+                    cached = self._pair_cache.get(key)
+                    if cached and now - cached[0] < cfg.pair_ttl:
+                        book = cached[1]
+                    else:
+                        _, model, backdrop = key
+                        try:
+                            resp = self.client.pair_listings(cid, model, backdrop, limit=10)
+                            book = [x for x in resp.get("results", []) if x.get("status") in (None, "listed")]
+                            self._pair_cache[key] = (now, book)
+                        except Exception as exc:  # noqa: BLE001
+                            self._event("warn", f"pair book {model}/{backdrop} failed: {exc}")
+                            book = []
+                    if book:
+                        enriched_pairs[key] = book
+
+        # pair-gap candidates among current pair books (existing mispricing)
+        for key, lots in enriched_pairs.items():
+            lots = sorted(lots, key=lambda x: float(x["price"]))
+            if len(lots) < 2:
+                continue
+            f1 = float(lots[0]["price"]); f2 = float(lots[1]["price"])
+            if f1 <= 0:
+                continue
+            exit_ask = f2 - 0.01
+            expected = exit_ask * (1 - cfg.fee) - f1
+            if expected < cfg.min_profit:
+                continue
+            if exit_ask > f1 * cfg.max_gap_ratio:
+                continue
+            cid, model, backdrop = key
+            vwap = vwap_by_id.get(cid)
+            if vwap and exit_ask > vwap * cfg.max_exit_to_vwap:
+                continue
+            col = col_by_id.get(cid, {})
+            if int(col.get("sales_24h_count") or 0) < cfg.min_sales_24h:
+                continue
+            listed = int(col.get("listed_count") or 0)
+            turnover = (int(col.get("sales_24h_count") or 0) / listed) if listed else 0.0
+            if turnover < cfg.min_turnover:
+                continue
+            nid = lots[0]["id"]
+            if nid not in current_items:
+                continue
+            if self._signal_exists(nid, f1):
+                continue
+            new_signals.append({
+                "ts": now, "collection_id": cid, "collection": col.get("name", "?"), "model": model,
+                "backdrop": backdrop, "nft_id": nid, "entry": f1, "exit_ask": exit_ask,
+                "expected_net": expected, "discount_pct": (1 - f1 / f2) * 100,
+                "pair_depth": len(lots), "turnover": turnover,
+                "sales_24h": int(col.get("sales_24h_count") or 0), "source": "pair_gap",
+            })
+
+        for sig in new_signals:
+            self._con.execute(
+                "INSERT INTO signals(ts,collection_id,collection,model,backdrop,nft_id,entry,exit_ask,"
+                "expected_net,discount_pct,pair_depth,turnover,sales_24h,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (sig["ts"], sig["collection_id"], sig["collection"], sig["model"], sig["backdrop"], sig["nft_id"],
+                 sig["entry"], sig["exit_ask"], sig["expected_net"], sig["discount_pct"], sig["pair_depth"],
+                 sig["turnover"], sig["sales_24h"], sig["source"]),
+            )
+        self.last_new_signals = new_signals
+
+        # 4. resolve pending signals from previous polls (did the bot manage to buy?)
+        pending = [dict(r) for r in self._con.execute("SELECT * FROM signals WHERE status='pending' AND ts < ?", (now - 1,))]
+        for s in pending:
+            it = current_items.get(s["nft_id"])
+            if it is None:
+                self._con.execute(
+                    "UPDATE signals SET status='missed', resolved_ts=?, reason='gone' WHERE id=?", (now, s["id"])
+                )
+                continue
+            cur = float(it.get("price") or 0)
+            if cur <= s["entry"] + 0.011:
+                # still available at the same or a lower price -> paper fill at the current ask
+                expected_new = s["exit_ask"] * (1 - cfg.fee) - cur
+                if expected_new < cfg.min_profit:
+                    self._con.execute(
+                        "UPDATE signals SET status='missed', resolved_ts=?, reason=? WHERE id=?",
+                        (now, f"price_up {s['entry']}->{cur}", s["id"]),
+                    )
+                    continue
+                if abs(cur - s["entry"]) > 0.005:
+                    # seller lowered the price: fill at the better price and update the signal
+                    self._con.execute(
+                        "UPDATE signals SET entry=?, expected_net=?, discount_pct=? WHERE id=?",
+                        (cur, expected_new, (1 - cur / (s["exit_ask"] + 0.01)) * 100, s["id"]),
+                    )
+                    s = dict(s)
+                    s["entry"] = cur
+                    s["expected_net"] = expected_new
+                self._open_trade(s, now)
+                self._con.execute("UPDATE signals SET status='filled', resolved_ts=? WHERE id=?", (now, s["id"]))
+            else:
+                self._con.execute(
+                    "UPDATE signals SET status='missed', resolved_ts=?, reason=? WHERE id=?",
+                    (now, f"price_up {s['entry']}->{cur}", s["id"]),
+                )
+
+        # 5. update lots table
+        for nid, it in current_items.items():
+            price = float(it.get("price") or 0)
+            cid = it.get("collection_id")
+            model, backdrop = parse_pair(it)
+            col = col_by_id.get(cid, {})
+            floor = float(col.get("floor_price") or 0)
+            row = self._con.execute("SELECT nft_id FROM lots WHERE nft_id=?", (nid,)).fetchone()
+            if row is None:
+                self._con.execute(
+                    "INSERT INTO lots(nft_id,collection_id,collection,model,backdrop,symbol,number,price,"
+                    "first_seen_ts,last_seen_ts,listed_at_ts,floor_at_first,last_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (nid, cid, col.get("name", "?"), model, backdrop, parse_symbol(it),
+                     it.get("external_collection_number"), price, now, now, _iso_ts(it.get("listed_at")),
+                     floor, "listed"),
+                )
+            else:
+                self._con.execute(
+                    "UPDATE lots SET price=?, last_seen_ts=?, gone_ts=NULL, last_status='listed' WHERE nft_id=?",
+                    (price, now, nid),
+                )
+
+        # 6. mark missing lots gone (verify by ids)
+        active_prev = {
+            r["nft_id"] for r in self._con.execute(
+                "SELECT nft_id FROM lots WHERE last_seen_ts < ? AND gone_ts IS NULL", (now - 0.001,)
+            )
+        }
+        missing = sorted(active_prev - seen_ids)
+        for i in range(0, len(missing), 50):
+            batch = missing[i : i + 50]
+            found: dict[str, dict] = {}
+            try:
+                data = self.client.search_by_ids(batch, limit=len(batch))
+                for r in data.get("results", []):
+                    found[r.get("id")] = r
+            except Exception as exc:  # noqa: BLE001
+                self._event("warn", f"ids check failed: {exc}")
+                continue
+            for nid in batch:
+                r = found.get(nid)
+                if r is None or r.get("status") not in (None, "listed"):
+                    self._con.execute(
+                        "UPDATE lots SET gone_ts=?, last_status=? WHERE nft_id=? AND gone_ts IS NULL",
+                        (now, str((r or {}).get("status") or "missing"), nid),
+                    )
+                else:
+                    self._con.execute(
+                        "UPDATE lots SET last_seen_ts=?, price=?, gone_ts=NULL, last_status='listed' WHERE nft_id=?",
+                        (now, float(r.get("price") or 0), nid),
+                    )
+
+        # 7. manage open paper trades: exit simulation + mark to market
+        self._manage_trades(now, enriched_pairs)
+
+        # 8. equity snapshots for capital buckets
+        self._save_equity(now)
+
+        self.poll_count += 1
+        self.last_poll_ts = now
+        self._set_meta("last_poll_ts", repr(now))
+        self._con.commit()
+
+    # --- helpers ----------------------------------------------------------
+    def _signal_exists(self, nft_id: str, entry: float) -> bool:
+        row = self._con.execute(
+            "SELECT 1 FROM signals WHERE nft_id=? AND ABS(entry-?) < 0.011 AND ts > ? LIMIT 1",
+            (nft_id, entry, _ts() - 6 * 3600),
+        ).fetchone()
+        return row is not None
+
+    def _hazard(self, collection_id: str) -> float:
+        """Observed hazard (disappearances per lot-hour) in the floor zone for a collection."""
+        rows = self._con.execute(
+            "SELECT first_seen_ts, gone_ts, floor_at_first FROM lots WHERE collection_id=?", (collection_id,)
+        ).fetchall()
+        now = _ts()
+        events = 0
+        lot_hours = 0.0
+        for r in rows:
+            if not r["floor_at_first"]:
+                continue
+            # all tracked lots are in the floor zone (we only take 50 cheapest)
+            end = r["gone_ts"] or now
+            lot_hours += max(0.0, (end - r["first_seen_ts"]) / 3600.0)
+            if r["gone_ts"]:
+                events += 1
+        if events >= 3 and lot_hours > 0.5:
+            return max(0.01, (events / lot_hours) * self.cfg.hazard_haircut)
+        col = self._con.execute("SELECT sales_24h, listed FROM collections WHERE id=?", (collection_id,)).fetchone()
+        if col and col["listed"]:
+            turnover = min(0.95, col["sales_24h"] / col["listed"])
+            # average listing hazard x3 (floor-zone lots sell faster than average)
+            return max(0.01, -math.log(1 - turnover) / 24.0 * 3.0)
+        return 0.05
+
+    def _open_trade(self, sig: dict, now: float) -> None:
+        lam = self._hazard(sig["collection_id"])
+        delay_h = random.Random(sig["id"] * 7919 + 17).expovariate(lam)
+        delay_h = min(max(delay_h, 0.05), 72.0)
+        probs = [1 - math.exp(-lam * h) for h in (1, 6, 24, 72)]
+        self._con.execute(
+            "INSERT INTO trades(signal_id,collection_id,collection,model,backdrop,nft_id,entry,exit_ask,"
+            "expected_net,fee,opened_ts,scheduled_exit_ts,status,mark,mark_ts,lam,prob_1h,prob_6h,prob_24h,prob_72h) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                sig["id"], sig["collection_id"], sig["collection"], sig["model"], sig["backdrop"], sig["nft_id"],
+                sig["entry"], sig["exit_ask"], sig["expected_net"], self.cfg.fee, now, now + delay_h * 3600,
+                "open", sig["entry"], now, lam, probs[0], probs[1], probs[2], probs[3],
+            ),
+        )
+
+    def _manage_trades(self, now: float, current_pairs: dict) -> None:
+        for t in [dict(r) for r in self._con.execute("SELECT * FROM trades WHERE status='open'")]:
+            key = (t["collection_id"], t["model"], t["backdrop"])
+            lots = current_pairs.get(key) or []
+            # exclude the paper-bought lot itself: we model it as removed from the book
+            others = [float(x["price"]) for x in lots if x.get("id") != t["nft_id"]]
+            floor_now = min(others, default=None)
+            mark = t["exit_ask"] if floor_now is None else min(t["exit_ask"], floor_now - 0.01)
+            if t["scheduled_exit_ts"] <= now:
+                # sell into the market as it is now (may be below the original target)
+                exit_price = mark
+                proceeds = exit_price * (1 - t["fee"])
+                pnl = proceeds - t["entry"]
+                self._con.execute(
+                    "UPDATE trades SET status='closed', exit_ts=?, exit_price=?, pnl=?, mark=?, mark_ts=? WHERE id=?",
+                    (now, exit_price, pnl, exit_price, now, t["id"]),
+                )
+            else:
+                self._con.execute("UPDATE trades SET mark=?, mark_ts=? WHERE id=?", (mark, now, t["id"]))
+
+    def _update_metrics(self, selected: list[dict]) -> dict[str, dict]:
+        """Fetches hourly metrics: last-hour avg price and volume-weighted avg price over 24h (real sales)."""
+        out: dict[str, dict] = {}
+        for col in selected:
+            try:
+                m = self.client.metrics(col["id"], group_by="hour")
+            except Exception:  # noqa: BLE001
+                continue
+            hist = m.get("history") or []
+            if not hist:
+                continue
+            avg = float(hist[-1].get("avg_price") or 0) or None
+            vol = 0.0
+            cnt = 0.0
+            for h in hist:
+                try:
+                    v = float(h.get("total_volume") or 0)
+                    a = float(h.get("avg_price") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if v > 0 and a > 0:
+                    vol += v
+                    cnt += v / a
+            vwap = (vol / cnt) if cnt > 0 else None
+            out[col["id"]] = {"avg": avg, "vwap": vwap}
+            self._con.execute(
+                "UPDATE collections SET avg_sale_1h=?, vwap_24h=? WHERE id=?", (avg, vwap, col["id"])
+            )
+        return out
+
+    def _save_equity(self, now: float) -> None:
+        for cap in self.cfg.capitals:
+            s = self.portfolio_state(cap, now)
+            self._con.execute(
+                "INSERT INTO equity(ts,capital,cash,positions_value,equity,open_positions) VALUES(?,?,?,?,?,?)",
+                (now, cap, s["cash"], s["positions_value"], s["equity"], s["open_positions"]),
+            )
+
+    # --- portfolio simulation --------------------------------------------
+    def portfolio_state(self, capital: float, now: float | None = None) -> dict:
+        """Sequential simulation of one capital bucket over all trades."""
+        now = now or _ts()
+        trades = [dict(r) for r in self._con.execute("SELECT * FROM trades ORDER BY opened_ts, id")]
+        cash = capital
+        positions: dict[int, dict] = {}
+        peak = capital
+        max_dd = 0.0
+        taken = 0
+        realized = 0.0
+
+        def proceeds_of(p: dict) -> float:
+            if p["status"] == "closed" and p["exit_price"] is not None:
+                return p["exit_price"] * (1 - p["fee"])
+            return p["exit_ask"] * (1 - p["fee"])
+
+        for t in trades:
+            # close first
+            for tid in [k for k, p in positions.items() if p["scheduled_exit_ts"] <= t["opened_ts"]]:
+                p = positions.pop(tid)
+                proceeds = proceeds_of(p)
+                cash += proceeds
+                realized += proceeds - p["entry"]
+            if cash >= t["entry"] and t["opened_ts"] <= now:
+                cash -= t["entry"]
+                positions[t["id"]] = t
+                taken += 1
+                eq = cash + sum(p["entry"] for p in positions.values())
+                peak = max(peak, eq)
+                max_dd = max(max_dd, peak - eq)
+        # close positions whose exit time has passed by `now`, then mark the rest
+        for tid in [k for k, p in positions.items() if p["scheduled_exit_ts"] <= now]:
+            p = positions.pop(tid)
+            proceeds = proceeds_of(p)
+            cash += proceeds
+            realized += proceeds - p["entry"]
+        unrealized = 0.0
+        positions_value = 0.0
+        for p in positions.values():
+            mark = p["mark"] if p["mark"] else p["entry"]
+            value = mark * (1 - p["fee"])
+            positions_value += value
+            unrealized += value - p["entry"]
+        equity = cash + positions_value
+        peak = max(peak, equity)
+        max_dd = max(max_dd, peak - equity)
+        return {
+            "capital": capital, "cash": cash, "positions_value": positions_value, "equity": equity,
+            "open_positions": len(positions), "trades_taken": taken, "realized_pnl": realized,
+            "unrealized_pnl": unrealized, "max_drawdown": max_dd,
+            "return_pct": (equity / capital - 1) * 100,
+        }
+
+    # --- statistics -------------------------------------------------------
+    def stats(self) -> dict:
+        now = _ts()
+        uptime_min = (now - self.started_ts) / 60
+        n_sig = self._con.execute("SELECT COUNT(*) c FROM signals").fetchone()["c"]
+        by_status = {r["status"]: r["c"] for r in self._con.execute("SELECT status, COUNT(*) c FROM signals GROUP BY status")}
+        reasons = {r["reason"]: r["c"] for r in self._con.execute(
+            "SELECT COALESCE(reason,'?') reason, COUNT(*) c FROM signals WHERE status='missed' GROUP BY reason")}
+        trades = [dict(r) for r in self._con.execute("SELECT * FROM trades")]
+        closed = [t for t in trades if t["status"] == "closed"]
+        opened = [t for t in trades if t["status"] == "open"]
+        exp_nets = [t["expected_net"] for t in trades]
+        pnls = [t["pnl"] for t in closed]
+        wins = sum(1 for p in pnls if p > 0)
+        # realized + marked
+        marked_pnl = []
+        for t in trades:
+            if t["status"] == "closed":
+                marked_pnl.append(t["pnl"])
+            else:
+                marked_pnl.append((t["mark"] or t["entry"]) * (1 - t["fee"]) - t["entry"])
+        port = [self.portfolio_state(c, now) for c in self.cfg.capitals]
+        # per collection
+        per_col: dict[str, dict] = {}
+        for t in trades:
+            d = per_col.setdefault(t["collection"], {"trades": 0, "exp": 0.0, "closed": 0, "pnl": 0.0})
+            d["trades"] += 1
+            d["exp"] += t["expected_net"]
+            if t["status"] == "closed":
+                d["closed"] += 1
+                d["pnl"] += t["pnl"]
+        hazards = {
+            r["id"]: round(self._hazard(r["id"]), 4)
+            for r in self._con.execute("SELECT id FROM collections")
+        }
+        filled = int(by_status.get("filled", 0))
+        missed = int(by_status.get("missed", 0))
+        ev24 = [t["prob_24h"] * t["expected_net"] for t in trades]
+        realized_sum = sum(pnls) if pnls else 0.0
+        sum_marked = sum(marked_pnl) if marked_pnl else 0.0
+        lots_tracked = self._con.execute("SELECT COUNT(*) c FROM lots").fetchone()["c"]
+        lots_gone = self._con.execute("SELECT COUNT(*) c FROM lots WHERE gone_ts IS NOT NULL").fetchone()["c"]
+        return {
+            "now": now, "uptime_min": uptime_min, "polls": self.poll_count,
+            "collections": len(self.collections), "signals": n_sig, "signals_by_status": by_status,
+            "filled": filled, "missed": missed,
+            "fill_rate": (filled / (filled + missed) * 100) if (filled + missed) else None,
+            "missed_reasons": reasons, "trades": len(trades), "open": len(opened), "closed": len(closed),
+            "avg_expected_net": statistics.mean(exp_nets) if exp_nets else None,
+            "median_expected_net": statistics.median(exp_nets) if exp_nets else None,
+            "avg_closed_pnl": statistics.mean(pnls) if pnls else None,
+            "win_rate": (wins / len(pnls) * 100) if pnls else None,
+            "avg_marked_pnl": statistics.mean(marked_pnl) if marked_pnl else None,
+            "sum_marked_pnl": sum_marked,
+            "realized_sum": realized_sum,
+            "unrealized_sum": sum_marked - realized_sum,
+            "avg_ev24": statistics.mean(ev24) if ev24 else None,
+            "sum_ev24": sum(ev24) if ev24 else 0.0,
+            "lots_tracked": lots_tracked, "lots_gone": lots_gone,
+            "portfolios": port, "per_collection": per_col, "hazards": hazards,
+            "last_error": self.last_error,
+        }
+
+    def report_text(self, full: bool = True) -> str:
+        s = self.stats()
+        def f(v, d=2):
+            return "-" if v is None else f"{v:.{d}f}"
+        lines = []
+        lines.append("GIFTFLIP — PAPER-СИМУЛЯЦИЯ (реальных сделок нет)")
+        lines.append(f"uptime: {s['uptime_min']:.0f} мин | опросов: {s['polls']} | коллекций: {s['collections']}")
+        lines.append(f"Сигналы: {s['signals']} {s['signals_by_status']} | fill rate: {f(s['fill_rate'], 1)}%")
+        lines.append(f"  пропуски: {s['missed_reasons']}")
+        lines.append(f"Сделки (paper): {s['trades']} (открыто {s['open']}, закрыто {s['closed']})")
+        avg_exp = f"+{s['avg_expected_net']:.2f}" if s['avg_expected_net'] is not None else "-"
+        med_exp = f"{s['median_expected_net']:.2f}" if s['median_expected_net'] is not None else "-"
+        lines.append(f"  ожидаемая прибыль на сделку: avg {avg_exp} (мед. {med_exp}) GRAM | "
+                     f"EV24: {f(s['avg_ev24'])}")
+        lines.append(f"  закрытые: avg {f(s['avg_closed_pnl'])} GRAM, винрейт {f(s['win_rate'], 1)}%, сумма {f(s['realized_sum'])}")
+        lines.append(f"  открытые (бумажная оценка по цели, НЕ реализовано): {f(s['unrealized_sum'])}")
+        lines.append(f"  лоты у флора: {s['lots_tracked']} отслежено, {s['lots_gone']} ушло")
+        lines.append("")
+        lines.append("Портфели по капиталу:")
+        for p in s["portfolios"]:
+            lines.append(
+                f"  {p['capital']:>7.0f} GRAM: сделок {p['trades_taken']:>2}, equity {p['equity']:.2f}, "
+                f"realized {p['realized_pnl']:+.2f}, open {p['open_positions']} ({p['unrealized_pnl']:+.2f}), "
+                f"maxDD {p['max_drawdown']:.2f}, return {p['return_pct']:+.2f}%"
+            )
+        if full:
+            lines.append("")
+            lines.append("коллекции (floor / VWAP24 / sales24 / listed / lam):")
+            vw = {r["id"]: r["vwap_24h"] for r in self._con.execute("SELECT id, vwap_24h FROM collections")}
+            for c in self.collections[:12]:
+                cid = c["id"]
+                lines.append(f"  {c.get('name','?')[:22]:22} floor {float(c.get('floor_price') or 0):7.2f} "
+                             f"vwap {float(vw.get(cid) or 0):7.2f} sales24 {int(c.get('sales_24h_count') or 0):5d} "
+                             f"listed {int(c.get('listed_count') or 0):6d} lam {s['hazards'].get(cid, 0):.3f}")
+            lines.append("")
+            lines.append("последние сделки:")
+            rows = self._con.execute("SELECT * FROM trades ORDER BY id DESC LIMIT 12").fetchall()
+            for t in rows:
+                lines.append(
+                    f"  #{t['id']} {t['collection'][:18]:18} {t['model'][:14]:14}/{t['backdrop'][:12]:12} "
+                    f"entry {t['entry']:.2f} ask {t['exit_ask']:.2f} exp {t['expected_net']:+.2f} "
+                    f"{t['status']} mark {t['mark']:.2f}"
+                )
+            if self.last_error:
+                lines.append("")
+                lines.append("last error: " + self.last_error)
+        return "\n".join(lines)
+
+    def final_report(self) -> dict:
+        s = self.stats()
+        s["summary_text"] = self.report_text(full=True)
+        return s
+
+
+def _locked(method):
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    wrapper.__name__ = method.__name__
+    return wrapper
+
+
+for _name in ("poll_once", "stats", "portfolio_state", "report_text", "final_report"):
+    setattr(Engine, _name, _locked(getattr(Engine, _name)))

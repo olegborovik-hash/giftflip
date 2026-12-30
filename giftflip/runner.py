@@ -1,0 +1,286 @@
+"""Runs the paper-trading engine + Telegram bot (long polling) + local web dashboard.
+
+Usage:
+  python -m giftflip.runner --minutes 110 --interval 60 --collections 12
+
+Token: .secrets/giftflip_bot_token.txt (created from BotFather) or env GIFTFLIP_BOT_TOKEN.
+
+Telegram UI: HTML cards + inline buttons (giftflip/ui.py).
+Web dashboard: http://127.0.0.1:<webapp-port>/ (giftflip/webapp.py, index.html).
+For a Telegram Mini App button pass --webapp-public-url https://... (needs HTTPS).
+
+No real trades are made: monitoring and simulation only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from . import ui
+from .engine import Config, Engine
+from .webapp import start_webapp
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+CHATS_FILE = DATA_DIR / "bot_chats.json"
+TOKEN_FILE = ROOT / ".secrets" / "giftflip_bot_token.txt"
+
+VIEW_CMDS = {
+    "start": "menu", "menu": "menu", "status": "status", "report": "report",
+    "positions": "positions", "top": "top", "collections": "collections",
+    "signals": "signals", "stress": "stress", "trades": "closed", "closed": "closed",
+    "help": "help",
+}
+CALLBACK_KEYS = {
+    "menu", "status", "report", "positions", "top", "collections", "signals",
+    "stress", "closed", "help", "refresh",
+}
+
+
+class TgBot:
+    def __init__(self, token: str):
+        self.token = token
+        self.base = f"https://api.telegram.org/bot{token}"
+
+    def call(self, method: str, http_timeout: float = 40, **params):
+        url = f"{self.base}/{method}?" + urllib.parse.urlencode(params)
+        with urllib.request.urlopen(url, timeout=http_timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def post(self, method: str, payload: dict, timeout: float = 20):
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base}/{method}", data=data, headers={"content-type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read().decode("utf-8")
+            return json.loads(body) if body else {}
+
+    def send(self, chat_id: int, text: str, reply_markup: dict | None = None, parse_mode: str | None = "HTML"):
+        text = text or "(empty)"
+        if parse_mode:
+            chunks = [text[:4096]]
+        else:
+            chunks = [text[i : i + 3900] for i in range(0, len(text), 3900)]
+        for idx, chunk in enumerate(chunks):
+            payload = {"chat_id": chat_id, "text": chunk, "disable_web_page_preview": True}
+            if parse_mode:
+                payload["parse_mode"] = parse_mode
+            if idx == 0 and reply_markup:
+                payload["reply_markup"] = reply_markup
+            try:
+                self.post("sendMessage", payload)
+            except Exception as exc:  # noqa: BLE001
+                print("send failed:", exc, flush=True)
+
+    def updates(self, offset: int, timeout: int = 20):
+        try:
+            data = self.call("getUpdates", http_timeout=timeout + 15, offset=offset, timeout=timeout)
+            return data.get("result", [])
+        except Exception:  # noqa: BLE001
+            return []
+
+
+def load_token() -> str:
+    import os
+
+    if os.environ.get("GIFTFLIP_BOT_TOKEN"):
+        return os.environ["GIFTFLIP_BOT_TOKEN"].strip()
+    if TOKEN_FILE.exists():
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    raise SystemExit("bot token not found: .secrets/giftflip_bot_token.txt")
+
+
+def load_chats() -> set[int]:
+    try:
+        return set(json.loads(CHATS_FILE.read_text(encoding="utf-8")))
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def save_chats(chats: set[int]) -> None:
+    DATA_DIR.mkdir(exist_ok=True)
+    CHATS_FILE.write_text(json.dumps(sorted(chats)), encoding="utf-8")
+
+
+def register_commands(bot: TgBot) -> None:
+    cmds = [
+        {"command": "menu", "description": "Главное меню"},
+        {"command": "status", "description": "Краткий статус"},
+        {"command": "report", "description": "Полный отчёт"},
+        {"command": "positions", "description": "Открытые позиции"},
+        {"command": "top", "description": "Топ позиций по прибыли"},
+        {"command": "collections", "description": "Коллекции и ликвидность"},
+        {"command": "signals", "description": "Последние сигналы"},
+        {"command": "stress", "description": "Стресс-тест (худшие сценарии)"},
+        {"command": "trades", "description": "Закрытые сделки"},
+        {"command": "help", "description": "Справка"},
+    ]
+    try:
+        bot.post("setMyCommands", {"commands": cmds})
+    except Exception as exc:  # noqa: BLE001
+        print("setMyCommands failed:", exc, flush=True)
+
+
+def set_webapp_menu_button(bot: TgBot, url: str) -> None:
+    try:
+        bot.post("setChatMenuButton", {
+            "menu_button": {"type": "web_app", "text": "Открыть GiftFlip", "web_app": {"url": url}}
+        })
+        print("webapp menu button set:", url, flush=True)
+    except Exception as exc:  # noqa: BLE001
+        print("setChatMenuButton failed:", exc, flush=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="giftflip.runner")
+    parser.add_argument("--minutes", type=float, default=110.0)
+    parser.add_argument("--interval", type=float, default=60.0)
+    parser.add_argument("--collections", type=int, default=12)
+    parser.add_argument("--min-profit", type=float, default=0.30)
+    parser.add_argument("--min-sales", type=int, default=150)
+    parser.add_argument("--min-turnover", type=float, default=0.10)
+    parser.add_argument("--metrics-every", type=int, default=12)
+    parser.add_argument("--pairs-sample", type=int, default=4)
+    parser.add_argument("--pairs-pool", type=int, default=8)
+    parser.add_argument("--pair-ttl", type=float, default=900.0)
+    parser.add_argument("--max-gap-ratio", type=float, default=1.5)
+    parser.add_argument("--max-exit-to-vwap", type=float, default=1.5)
+    parser.add_argument("--digest-min", type=float, default=30.0)
+    parser.add_argument("--capitals", default="100,250,500,1000,2000,5000")
+    parser.add_argument("--db", default=str(DATA_DIR / "giftflip_bot.db"))
+    parser.add_argument("--webapp-port", type=int, default=8787, help="local dashboard port (0 = off)")
+    parser.add_argument("--webapp-key", default="", help="optional access key for /api/state (?k=...)")
+    parser.add_argument("--webapp-public-url", default="", help="HTTPS URL for the Telegram Mini App menu button")
+    args = parser.parse_args(argv)
+
+    capitals = tuple(float(x) for x in args.capitals.split(",") if x.strip())
+    cfg = Config(
+        collections=args.collections,
+        interval=args.interval,
+        min_profit=args.min_profit,
+        min_sales_24h=args.min_sales,
+        min_turnover=args.min_turnover,
+        metrics_every=args.metrics_every,
+        capitals=capitals,
+        pairs_sample=args.pairs_sample,
+        pairs_pool=args.pairs_pool,
+        pair_ttl=args.pair_ttl,
+        max_gap_ratio=args.max_gap_ratio,
+        max_exit_to_vwap=args.max_exit_to_vwap,
+    )
+    (Path(args.db).parent).mkdir(parents=True, exist_ok=True)
+    engine = Engine(args.db, cfg)
+
+    if args.webapp_port:
+        try:
+            start_webapp(args.db, port=args.webapp_port, access_key=args.webapp_key or None)
+            print(f"webapp: http://127.0.0.1:{args.webapp_port}/", flush=True)
+        except OSError as exc:
+            print(f"webapp start failed (port {args.webapp_port}): {exc}", flush=True)
+
+    bot = TgBot(load_token())
+    chats = load_chats()
+    register_commands(bot)
+    if args.webapp_public_url:
+        url = args.webapp_public_url
+        if args.webapp_key:
+            url += ("&" if "?" in url else "?") + "k=" + urllib.parse.quote(args.webapp_key)
+        set_webapp_menu_button(bot, url)
+
+    engine.start_thread()
+
+    started = time.time()
+    deadline = started + args.minutes * 60
+    last_digest = started
+    offset = 0
+    print(f"runner started: {args.minutes} min, interval {args.interval}s, collections {args.collections}", flush=True)
+
+    while time.time() < deadline:
+        ups = bot.updates(offset, timeout=20)
+        for u in ups:
+            offset = u["update_id"] + 1
+
+            # --- inline button pressed ---
+            if "callback_query" in u:
+                cq = u["callback_query"]
+                cqid = cq.get("id")
+                data = (cq.get("data") or "").strip().lower()
+                msg = cq.get("message") or {}
+                chat_id = (msg.get("chat") or {}).get("id")
+                mid = msg.get("message_id")
+                if chat_id and chat_id not in chats:
+                    chats.add(chat_id)
+                    save_chats(chats)
+                try:
+                    bot.post("answerCallbackQuery", {"callback_query_id": cqid})
+                except Exception:  # noqa: BLE001
+                    pass
+                if not chat_id or not mid:
+                    continue
+                key = data if data in CALLBACK_KEYS else "menu"
+                try:
+                    text, kb = ui.render(engine, key)
+                    try:
+                        bot.post("editMessageText", {
+                            "chat_id": chat_id, "message_id": mid, "text": text[:4096],
+                            "parse_mode": "HTML", "disable_web_page_preview": True, "reply_markup": kb,
+                        })
+                    except Exception:  # noqa: BLE001  (message too old / too long -> send new)
+                        bot.send(chat_id, text, reply_markup=kb)
+                except Exception as exc:  # noqa: BLE001
+                    bot.send(chat_id, f"⚠️ ошибка: {exc}", parse_mode=None)
+                continue
+
+            # --- text message / command ---
+            msg = u.get("message") or {}
+            chat = msg.get("chat") or {}
+            chat_id = chat.get("id")
+            text = (msg.get("text") or "").strip()
+            if not chat_id:
+                continue
+            if chat_id not in chats:
+                chats.add(chat_id)
+                save_chats(chats)
+            cmd = text.split()[0].split("@")[0].lower() if text else ""
+            if not cmd:
+                continue
+            key = VIEW_CMDS.get(cmd.lstrip("/")) if cmd.startswith("/") else None
+            try:
+                if key is None:
+                    key = "help"
+                view_text, kb = ui.render(engine, key)
+                bot.send(chat_id, view_text, reply_markup=kb)
+            except Exception as exc:  # noqa: BLE001
+                bot.send(chat_id, f"⚠️ ошибка: {exc}", parse_mode=None)
+
+        if args.digest_min and time.time() - last_digest >= args.digest_min * 60:
+            last_digest = time.time()
+            try:
+                text, kb = ui.render(engine, "status")
+                for cid in chats:
+                    bot.send(cid, "⏱ <b>Промежуточный отчёт</b>\n\n" + text, reply_markup=kb)
+            except Exception as exc:  # noqa: BLE001
+                print("digest failed:", exc, flush=True)
+
+    engine.stop()
+    time.sleep(2)
+    final = engine.final_report()
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    report_txt = DATA_DIR / f"report-{stamp}.txt"
+    report_json = DATA_DIR / f"report-{stamp}.json"
+    report_txt.write_text(final["summary_text"], encoding="utf-8")
+    report_json.write_text(json.dumps(final, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    print("FINAL REPORT SAVED:", report_txt, flush=True)
+    print(final["summary_text"], flush=True)
+    for cid in chats:
+        bot.send(cid, "✅ ФИНАЛЬНЫЙ ОТЧЁТ\n" + final["summary_text"], parse_mode=None)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

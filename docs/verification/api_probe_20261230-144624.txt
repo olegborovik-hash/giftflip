@@ -1,0 +1,60 @@
+====================================================================================================
+API PROBE  2026-12-30 14:46:24
+====================================================================================================
+
+### PORTALS public API (portal-market.com/api)
+[portals.config] 200 | application/json; charset=utf-8 | 1113b | {"commission":"0.02","offer_fee":"0.01","withdrawal_fee":"0.6","user_cashback":"0","deposit_wallet":"UQAE88HHlayJBeMXNDYrFJh1q5UirlODq3q7LhDaXai6gtwi","usd_cour
+[portals.volume] 200 | application/json; charset=utf-8 | 75b | {"total_volume_24h":"864887.73","volume_change_percent":"0.63213210830251"}
+[portals.collections] 200 | application/json; charset=utf-8 | 5662b | {"collections":[{"id":"a77b2bd9-be28-4b58-86da-9fdb833b051e","name":"Creamy Bowl","short_name":"creamybowl","photo_url":"","is_premarket":false,"is_crafted":tru
+[portals.collection] 200 | application/json; charset=utf-8 | 387b | {"collection":{"id":"a77b2bd9-be28-4b58-86da-9fdb833b051e","name":"Creamy Bowl","short_name":"creamybowl","photo_url":"","is_premarket":false,"is_crafted":true,
+[portals.metrics] 200 | application/json; charset=utf-8 | 4548b | {"history":[{"collection_id":"a77b2bd9-be28-4b58-86da-9fdb833b051e","avg_price":"12.5105862068965517","total_volume":"3628.07","interval_time":"2026-12-29T11:46
+[portals.floors] 200 | application/json; charset=utf-8 | 2649b | {"floorPrices":{"springbasket":"10.99","evileye":"15.91","santahat":"14.09","jollychimp":"14.43","swisswatch":"93.88","snoopcigar":"29.65","hangingstar":"18.14"
+[portals.model_bg_floors] 200 | application/json; charset=utf-8 | 3167b | {"model_backgrounds":{"Ghost Rider":{"Rifle Green":"714","Pacific Green":"798","Tactical Pine":"745","Dark Lilac":"764","Pistachio":"678.94","Burnt Sienna":"730
+[portals.search] 200 | application/json; charset=utf-8 | 1948b | {"results":[{"id":"01a2c6b9-a456-74a2-82c1-1d0c9d2d1a36","bundle_id":null,"tg_id":"CreamyBowl-155744","collection_id":"a77b2bd9-be28-4b58-86da-9fdb833b051e","ex
+[portals.nft] 200 | application/json; charset=utf-8 | 958b | {"id":"01a2c6b9-a456-74a2-82c1-1d0c9d2d1a36","bundle_id":null,"tg_id":"CreamyBowl-155744","collection_id":"a77b2bd9-be28-4b58-86da-9fdb833b051e","external_colle
+[portals.search_by_ids] 200 | application/json; charset=utf-8 | 988b | {"results":[{"id":"01a2c6b9-a456-74a2-82c1-1d0c9d2d1a36","bundle_id":null,"tg_id":"CreamyBowl-155744","collection_id":"a77b2bd9-be28-4b58-86da-9fdb833b051e","ex
+[portals.offers_nft(noauth)] 401 | application/json; charset=utf-8 | 26b | {"message":"missing auth"}
+[portals.collection_offers_top(noauth)] 401 | application/json; charset=utf-8 | 26b | {"message":"missing auth"}
+[portals.market_actions(noauth)] 401 | application/json; charset=utf-8 | 26b | {"message":"missing auth"}
+[portals.leaderboard(noauth)] 401 | application/json; charset=utf-8 | 26b | {"message":"missing auth"}
+[portals.nfts_stats] 200 | application/json; charset=utf-8 | 38b | {"listed_count":0,"unlisted_count":11}
+[portals.filters] 200 | application/json; charset=utf-8 | 126b | {"collections":{"":{"models":[],"symbols":[],"backdrops":[]}},"collection_photo_url":{"":""},"collection_floor_price":{"":""}}
+
+### PORTALS Partner API / docs
+[portals.partner_config(noauth)] 401 | application/json; charset=utf-8 | 54b | {"message":"auth sign is invalid due to split length"}
+[portals.openapi_api] 401 | application/json; charset=utf-8 | 26b | {"message":"missing auth"}
+[portals.openapi_docs] 404 | text/html; charset=utf-8 | 33033b | <!DOCTYPE html> <html lang="en-US" dir="ltr">   <head>     <meta charset="utf-8">     <meta name="viewport" content="width=device-width,initial-scale=1">     <t
+[portals.llms_txt] 200 | text/plain; charset=utf-8 | 7514b | # Partners API  > The Partners API is a REST API for programmatic access to the Portals marketplace: market data, buying and selling gifts, moving gifts in and 
+[portals.llms_full] 200 | text/plain; charset=utf-8 | 157520b | # Partners API  The Partners API is a REST API for programmatic access to the Portals marketplace: market data, buying and selling gifts, moving gifts in and ou
+[portals.docs_api] 200 | text/html; charset=utf-8 | 107171b | <!DOCTYPE html> <html lang="en-US" dir="ltr">   <head>     <meta charset="utf-8">     <meta name="viewport" content="width=device-width,initial-scale=1">     <t
+[portals.app_spa] 200 | text/html | 722b | <!doctype html> <html lang="en">   <head>     <meta charset="UTF-8" />     <link rel="icon" type="image/svg+xml" href="/logo.png" />     <meta       name="viewp
+[portals.site] 200 | text/html; charset=utf-8 | 1827b | <!doctype html> <html lang="en">   <head>     <meta charset="UTF-8" />     <meta name="viewport" content="width=device-width, initial-scale=1.0" />     <link re
+
+### MRKT
+[mrkt.feed(noauth)] 404 |  | 0b | 
+[mrkt.auth(noinitdata)] 403 | text/plain; charset=utf-8 | 8b | Forbid 1
+[mrkt.cdn] 200 | text/html | 56058b | <!doctype html> <html lang="en">     <head>         <meta charset="utf-8" />         <meta             name="viewport"             content="width=device-width, 
+[mrkt.land] ERROR Timeout: Failed to perform, curl: (28) Connection timed out after 20008 milliseconds. See https://curl.se/libcurl/c/libcurl-errors.html first for mor
+[mrkt.faq] 200 | text/html; charset=utf-8 | 590383b | <!DOCTYPE html><html data-dpl-id="p-9cb7e14072d609c63ca9af2d2a9622" lang="ru" class="rounded-corners theme-gradient tint sidebar-default sidebar-list-line links
+[mrkt.telegram_bot_page] 200 | text/html; charset=utf-8 | 11183b | <!DOCTYPE html> <html>   <head>     <meta charset="utf-8">     <title>Telegram: Launch @mrkt</title>     <meta name="viewport" content="width=device-width, init
+
+### TONNEL
+[tonnel.pageGifts] 410 | application/json; charset=utf-8 | 131b | {"status":"error","code":"MARKETPLACE_CLOSED","message":"The marketplace is closed. TONNEL and USDT withdrawals remain available."}
+[tonnel.market] 200 | text/html; charset=utf-8 | 438b | <!doctype html> <html lang="en">  <head>   <meta charset="UTF-8" />   <link rel="icon" type="image/svg+xml" href="/icon.svg" />   <meta name="viewport" content=
+[tonnel.site] 200 | text/html; charset=utf-8 | 1834b | <!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta http-equiv="X-UA-Compatible" content="IE=edge"/><meta name="viewport" content="width=device-wi
+
+### GETGEMS / FRAGMENT
+[getgems.site] 200 | text/html; charset=utf-8 | 12549b | <!DOCTYPE html><html><head><meta charSet="UTF-8" data-next-head=""/><meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no,user-scal
+[getgems.api_root] 200 | text/html; charset=utf-8 | 843b | <html lang="en"> <head> <meta name="viewport" content="width=device-width, initial-scale=1" /> <link rel="icon" type="image/png" sizes="16x16" href="data:image/
+[getgems.api_public] 404 | application/json; charset=utf-8 | 90b | {"name":"Not Found","status":404,"path":"/","errors":[{"path":"/","message":"not found"}]}
+[fragment.site] 200 | text/html; charset=utf-8 | 823711b | <!DOCTYPE html> <html class="header-tabs">   <head>     <meta charset="utf-8">     <title>Fragment</title>     <meta name="viewport" content="width=device-width
+[fragment.gifts] 200 | text/html; charset=utf-8 | 170780b | <!DOCTYPE html> <html class="header-tabs">   <head>     <meta charset="utf-8">     <title>Fragment</title>     <meta name="viewport" content="width=device-width
+
+### TELEGRAM BOT API
+[tg.getMe] 200 | application/json | 530b | {"ok":true,"result":{"id":9015876320,"is_bot":true,"first_name":"GiftFlip Monitor","username":"giftflip_monitor_bot","active_usernames":["giftflip_monitor_bot"]
+    -> bot: @giftflip_monitor_bot id=9015876320
+
+### THIRD-PARTY
+[giftsniper.site] 200 | text/html; charset=utf-8 | 165533b | <!doctype html> <html lang="en"> <head> <meta charset="utf-8"><script nonce="z4+OlVk0XhaDiVcvvAAXlhye">(function(){try{var L=location,D=document,q=new URLSearch
+[habr.article] 200 | text/html; charset=utf-8 | 113373b | <!DOCTYPE html> <html lang="ru">    <head>     <title>Две недели я собирал данные с трёх маркетплейсов Telegram-подарков, чтобы доказать, что на них нельзя зара
+[kaggle.dataset_api] 404 | text/html; charset=UTF-8 | 0b | 

@@ -1,0 +1,41 @@
+GIFTFLIP — PAPER SIMULATION
+uptime: 105 min | polls: 75 | collections: 12
+signals: 51 {'filled': 42, 'missed': 9}
+missed reasons: {'gone': 5, 'price_changed 10.19->10.09': 1, 'price_changed 11.31->11.29': 1, 'price_changed 8.74->8.72': 1, 'price_changed 8.77->8.75': 1}
+paper trades: 42 (open 38, closed 4)
+avg expected net: 1.66 GRAM | avg closed pnl: 1.48 | win rate: 75.0%
+marked pnl (all trades): sum 67.21, avg 1.60
+
+PORTFOLIOS by capital:
+      100 GRAM: taken 10, equity 114.62, realized +0.00, open 10 (+14.62), maxDD 0.00, return +14.62%
+      500 GRAM: taken 42, equity 567.21, realized +5.93, open 38 (+61.28), maxDD 0.22, return +13.44%
+     1000 GRAM: taken 42, equity 1067.21, realized +5.93, open 38 (+61.28), maxDD 0.22, return +6.72%
+     5000 GRAM: taken 42, equity 5067.20, realized +5.93, open 38 (+61.28), maxDD 0.22, return +1.34%
+
+collections (hazard/h):
+  Creamy Bowl            floor     9.20 sales24  5276 listed  13267 lam 0.397
+  Chill Flame            floor     8.77 sales24  1533 listed   2634 lam 0.121
+  Vice Cream             floor     8.75 sales24  1347 listed   2592 lam 0.220
+  Lol Pop                floor     8.76 sales24   983 listed   3407 lam 0.121
+  Lunar Snake            floor     8.77 sales24   904 listed   1503 lam 0.053
+  Instant Ramen          floor     8.76 sales24   822 listed   1818 lam 0.080
+  Ice Cream              floor     8.77 sales24   798 listed   2555 lam 0.084
+  Myth Mask              floor    15.97 sales24   783 listed   3956 lam 0.095
+  Pool Float             floor     8.76 sales24   681 listed   1943 lam 0.063
+  Liberty Figure         floor    10.08 sales24   640 listed   2457 lam 0.032
+  Snoop Dogg             floor    11.17 sales24   629 listed   2676 lam 0.044
+  Whip Cupcake           floor     8.77 sales24   556 listed   1346 lam 0.092
+
+recent trades:
+  #42 Snoop Dogg         Chow Wow      /Desert Sand  entry 11.17 ask 14.99 exp +3.52 open mark 14.99
+  #41 Lunar Snake        Hong Kong     /Silver Blue  entry 8.70 ask 11.49 exp +2.56 open mark 11.49
+  #40 Lunar Snake        Saffron       /Pacific Gree entry 8.70 ask 9.99 exp +1.09 open mark 9.99
+  #39 Vice Cream         Unicone       /Tactical Pin entry 8.76 ask 10.99 exp +2.01 open mark 10.99
+  #38 Snoop Dogg         Chow Wow      /Desert Sand  entry 11.20 ask 14.99 exp +3.49 open mark 14.99
+  #37 Ice Cream          Emperor       /Pistachio    entry 8.75 ask 9.99 exp +1.04 open mark 9.99
+  #36 Instant Ramen      Spicy Wiener  /Orange       entry 8.76 ask 12.55 exp +3.54 closed mark 12.55
+  #35 Creamy Bowl        Coney Island  /Camo Green   entry 9.20 ask 11.99 exp +2.55 open mark 11.99
+  #34 Vice Cream         Pine Cone     /Caramel      entry 8.75 ask 9.49 exp +0.55 open mark 9.49
+  #33 Chill Flame        Lego          /Amber        entry 8.77 ask 9.29 exp +0.33 open mark 9.29
+  #32 Snoop Dogg         Dapper Doggo  /Raspberry    entry 11.39 ask 14.97 exp +3.28 open mark 14.97
+  #31 Ice Cream          Starship      /Chestnut     entry 8.76 ask 9.49 exp +0.54 open mark 9.49
