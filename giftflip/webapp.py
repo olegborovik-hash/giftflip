@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import reality as reality_mod
 from . import stress as stress_mod
 
 HERE = Path(__file__).resolve().parent
@@ -103,8 +104,13 @@ def collect_state(db_path: str | Path) -> dict:
             stress_res = stress_mod.run_scenarios(db_path)
         except Exception:  # noqa: BLE001
             stress_res = None
+        try:
+            reality_res = reality_mod.collect(db_path)
+        except Exception:  # noqa: BLE001
+            reality_res = None
         return {
             "stress": stress_res,
+            "reality": reality_res,
             "now": time.time(),
             "last_poll_ts": last_poll["m"] if last_poll else None,
             "signals": {

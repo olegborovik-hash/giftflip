@@ -38,8 +38,8 @@ log("=" * 90)
 
 # 1. modules import
 for mod in ("giftflip.portals", "giftflip.portals_partner", "giftflip.scanner", "giftflip.planner",
-            "giftflip.watch", "giftflip.engine", "giftflip.stress", "giftflip.runner", "giftflip.live",
-            "giftflip.ui", "giftflip.webapp", "giftflip.tunnel", "giftflip.bot"):
+            "giftflip.watch", "giftflip.engine", "giftflip.stress", "giftflip.reality", "giftflip.runner",
+            "giftflip.live", "giftflip.ui", "giftflip.webapp", "giftflip.tunnel", "giftflip.bot"):
     try:
         importlib.import_module(mod)
         check(f"import {mod}", True)
@@ -95,10 +95,11 @@ else:
 required = [
     "README.md", "LICENSE", ".gitignore",
     "giftflip/portals.py", "giftflip/portals_partner.py", "giftflip/live.py", "giftflip/engine.py",
-    "giftflip/stress.py", "giftflip/runner.py", "giftflip/bot.py", "giftflip/ui.py",
+    "giftflip/stress.py", "giftflip/reality.py", "giftflip/runner.py", "giftflip/bot.py", "giftflip/ui.py",
     "giftflip/webapp.py", "giftflip/webapp/index.html", "giftflip/tunnel.py",
     "giftflip/README.md", "giftflip/README_SIM.md",
     "docs/API_REFERENCE.md", "docs/DIALOGUE_LOG.md", "docs/VERIFICATION.md",
+    "docs/RESEARCH_NOTES.md", "docs/BACKLOG.md",
     "docs/results/v2_report.txt", "docs/results/v2_stress.txt",
     "scripts/monitor_loop.bat", "data/giftflip_bot.db", "data/giftflip_bot_v2.db",
     "data/report-20261230-111237.txt", "data/analysis_v2.txt", "data/bot_chats.json",

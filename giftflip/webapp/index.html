@@ -90,6 +90,9 @@
   <h2>Стресс-тест (худшие сценарии)</h2>
   <div class="card scroll"><table id="stress"></table></div>
 
+  <h2>Проверка реальности сделок</h2>
+  <div class="card" id="reality"></div>
+
   <footer>GiftFlip · данные обновляются каждые 10 секунд · <span id="ts"></span></footer>
 </div>
 
@@ -181,6 +184,37 @@ function render(st) {
       </tr>`).join('')}</tbody>`;
   } else {
     $('#stress').innerHTML = '<tbody><tr><td class="l mut">нет данных</td></tr></tbody>';
+  }
+
+  const rl = st.reality;
+  if (rl) {
+    const t = rl.trades, lf = rl.lots_fate, mm = rl.model_vs_empirical, om = rl.open_marks, ev = rl.exit_vs_vwap;
+    const sh = lf.share == null ? '—' : (lf.share * 100).toFixed(1) + '%';
+    const emp = [1, 6, 24].map(h => {
+      const e = mm.empirical[h + 'h']; const m = mm.model_median['p' + h + 'h'];
+      const es = e.share == null ? '—' : (e.share * 100).toFixed(1) + '% (' + e.gone + '/' + e.eligible + ')';
+      const ms = m == null ? '—' : Math.round(m * 100) + '%';
+      return h + 'ч: факт ' + es + ' / модель ' + ms;
+    }).join(' · ');
+    $('#reality').innerHTML = `
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+        <div class="kpi"><div class="lbl">Лоты-сигналы исчезли</div>
+          <div class="val">${sh} <span class="hint">${lf.gone}/${t.total}</span></div>
+          <div class="hint">${esc(JSON.stringify(lf.statuses))}</div></div>
+        <div class="kpi"><div class="lbl">Медиана до исчезновения</div>
+          <div class="val">${lf.median_delay_h ?? '—'} ч</div>
+          <div class="hint">p25 ${lf.p25_delay_h ?? '—'} · p75 ${lf.p75_delay_h ?? '—'}</div></div>
+        <div class="kpi"><div class="lbl">Модель vs факт</div>
+          <div class="hint">${esc(emp)}</div></div>
+        <div class="kpi"><div class="lbl">Открытые: mark &lt; цели · в минусе</div>
+          <div class="val">${om.marked_down}/${om.count} · ${om.in_minus}</div>
+          <div class="hint">mark/цель ${om.median_mark_ratio ?? '—'} · возраст мед. ${om.median_age_h ?? '—'}ч</div></div>
+        <div class="kpi"><div class="lbl">Цель vs VWAP24</div>
+          <div class="val">${ev.median_ratio ?? '—'}</div>
+          <div class="hint">выше VWAP ${ev.above_vwap}/${ev.n} · &gt;1.2× ${ev.above_vwap_12}</div></div>
+      </div>`;
+  } else {
+    $('#reality').innerHTML = '<span class="mut">нет данных</span>';
   }
 
   $('#upd').textContent = 'обновлено ' + new Date().toLocaleTimeString('ru-RU');

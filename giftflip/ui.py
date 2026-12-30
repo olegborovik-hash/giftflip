@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import time
 
+from . import reality as reality_mod
 from . import stress as stress_mod
 
 
@@ -26,7 +27,7 @@ NAV = [
     [("💼 Позиции", "positions"), ("🏆 Топ", "top")],
     [("🗂 Коллекции", "collections"), ("📡 Сигналы", "signals")],
     [("😱 Стресс-тест", "stress"), ("🧾 Сделки", "closed")],
-    [("🏠 Меню", "menu")],
+    [("🧪 Реальность", "reality"), ("🏠 Меню", "menu")],
 ]
 NAV_BACK = [
     [("🔄 Обновить", "refresh"), ("🏠 Меню", "menu")],
@@ -190,9 +191,39 @@ HELP = (
     "/menu — главное меню\n/status — статус\n/report — полный отчёт\n"
     "/positions — открытые позиции\n/top — топ позиций\n/collections — коллекции\n"
     "/signals — последние сигналы\n/stress — стресс-тест (худшие сценарии)\n"
-    "/trades — закрытые сделки\n/help — справка\n\n"
+    "/trades — закрытые сделки\n/reality — проверка реальности сделок\n/help — справка\n\n"
     "<i>Реальных покупок и продаж нет: только чтение публичного API Portals и симуляция.</i>"
 )
+
+
+def reality(engine) -> tuple[str, dict]:
+    r = reality_mod.collect(engine.db_path)
+    t, lf, mm, om, ev = r["trades"], r["lots_fate"], r["model_vs_empirical"], r["open_marks"], r["exit_vs_vwap"]
+    share_s = f"{lf['share']*100:.1f}%" if lf["share"] is not None else "—"
+    lines = [
+        "🧪 <b>Проверка реальности сделок</b>",
+        "<blockquote>Сверка симуляции с рынком: судьба лотов, факт vs модель, mark-to-market, VWAP, закрытые</blockquote>",
+        f"Сделки: <b>{t['total']}</b> · открыто {t['open']} · закрыто {t['closed']} · сумма {_f(t['closed_pnl_sum'], 2, True)} GRAM",
+        f"Лоты-сигналы исчезли: <b>{lf['gone']}/{t['total']}</b> ({share_s}) · статусы: {esc(str(lf['statuses']))}",
+        f"  медиана до исчезновения: {lf['median_delay_h']} ч (p25 {lf['p25_delay_h']}, p75 {lf['p75_delay_h']})",
+        "",
+        "<b>Модель vs факт</b> (доля лотов, исчезнувших за срок среди «дозревших» сделок):",
+    ]
+    for h in (1, 6, 24):
+        e = mm["empirical"][f"{h}h"]
+        m = mm["model_median"][f"p{h}h"]
+        fs = f"{e['share']*100:.1f}% ({e['gone']}/{e['eligible']})" if e["share"] is not None else "—"
+        ms = f"{m*100:.0f}%" if m is not None else "—"
+        lines.append(f"  {h}ч: факт {fs} · модель {ms}")
+    lines += [
+        "",
+        f"Открытые: mark&lt;цели {om['marked_down']}/{om['count']} · в минусе {om['in_minus']} · "
+        f"mark/цель {om['median_mark_ratio']} · возраст мед. {om['median_age_h']}ч",
+        f"Цель vs VWAP24: медиана {ev['median_ratio']} · выше VWAP {ev['above_vwap']}/{ev['n']} · "
+        f"выше 1.2×VWAP {ev['above_vwap_12']}",
+        f"Закрытые: exit/target медиана {r['closed_slippage']['median_exit_to_target']}",
+    ]
+    return "\n".join(lines), _kb(NAV_BACK)
 
 
 def stress(engine) -> tuple[str, dict]:
@@ -257,6 +288,8 @@ def render(engine, key: str) -> tuple[str, dict]:
         return stress(engine)
     if key in ("closed", "trades"):
         return closed(engine)
+    if key == "reality":
+        return reality(engine)
     if key == "help":
         return HELP, _kb(NAV)
     return menu(engine)

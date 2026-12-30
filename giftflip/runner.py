@@ -33,11 +33,11 @@ VIEW_CMDS = {
     "start": "menu", "menu": "menu", "status": "status", "report": "report",
     "positions": "positions", "top": "top", "collections": "collections",
     "signals": "signals", "stress": "stress", "trades": "closed", "closed": "closed",
-    "help": "help",
+    "reality": "reality", "help": "help",
 }
 CALLBACK_KEYS = {
     "menu", "status", "report", "positions", "top", "collections", "signals",
-    "stress", "closed", "help", "refresh",
+    "stress", "closed", "reality", "help", "refresh",
 }
 
 
@@ -118,6 +118,7 @@ def register_commands(bot: TgBot) -> None:
         {"command": "signals", "description": "Последние сигналы"},
         {"command": "stress", "description": "Стресс-тест (худшие сценарии)"},
         {"command": "trades", "description": "Закрытые сделки"},
+        {"command": "reality", "description": "Проверка реальности сделок"},
         {"command": "help", "description": "Справка"},
     ]
     try:

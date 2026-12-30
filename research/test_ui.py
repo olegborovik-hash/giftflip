@@ -8,7 +8,7 @@ from giftflip.webapp import collect_state, start_webapp
 
 shutil.copy("data/giftflip_bot_night.db", "data/_ui_test.db")
 e = Engine("data/_ui_test.db", Config(collections=12))
-for key in ("menu", "status", "report", "positions", "top", "collections", "signals", "stress", "closed", "help", "refresh", "unknown"):
+for key in ("menu", "status", "report", "positions", "top", "collections", "signals", "stress", "closed", "reality", "help", "refresh", "unknown"):
     text, kb = ui.render(e, key)
     assert kb and "inline_keyboard" in kb, key
     assert 0 < len(text) <= 4096, (key, len(text))
