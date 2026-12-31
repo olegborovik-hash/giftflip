@@ -263,6 +263,7 @@ class Engine:
         now = _ts()
         prev_ts = self.last_poll_ts
         self._update_rates(now)
+        tm = {"t0": time.monotonic()}
 
         # 1. collections
         cols = self.client.collections(limit=100)
@@ -328,6 +329,8 @@ class Engine:
                 current_pairs.setdefault((cid, model, backdrop), []).append(it)
                 if floor and price <= floor * (1 + cfg.zone_pct / 100):
                     floor_zone_ids.append(nid)
+
+        tm["fetch"] = time.monotonic()
 
         # 2. update collections table
         for col in selected:
@@ -442,6 +445,8 @@ class Engine:
                         if book:
                             enriched_pairs[key] = book
 
+        tm["pair"] = time.monotonic()
+
         # pair-gap candidates among current pair books (existing mispricing)
         for key, lots in enriched_pairs.items():
             lots = sorted(lots, key=lambda x: float(x["price"]))
@@ -550,6 +555,8 @@ class Engine:
                     self._open_trade(s2, now)
                     self._con.execute("UPDATE signals SET status='filled', resolved_ts=? WHERE id=?", (now, sid))
 
+        tm["fast"] = time.monotonic()
+
         # 4. resolve pending signals from previous polls (did the bot manage to buy?)
         pending = [dict(r) for r in self._con.execute("SELECT * FROM signals WHERE status='pending' AND ts < ?", (now - 1,))]
         for s in pending:
@@ -650,8 +657,11 @@ class Engine:
                         (float(r.get("price") or 0), nid),
                     )
 
+        tm["ids"] = time.monotonic()
+
         # 6b. track fate of F2 target lots (the ask we plan to sell against)
         self._track_target_lots(now)
+        tm["tgt"] = time.monotonic()
 
         # 7. manage open paper trades: exit simulation + mark to market
         self._manage_trades(now, enriched_pairs)
@@ -663,6 +673,17 @@ class Engine:
         self.last_poll_ts = now
         self._set_meta("last_poll_ts", repr(now))
         self._con.commit()
+        t_end = time.monotonic()
+        try:
+            print(
+                f"poll#{self.poll_count - 1} {t_end - tm['t0']:.1f}s "
+                f"fetch={tm['fetch'] - tm['t0']:.1f} pair={tm['pair'] - tm['fetch']:.1f} "
+                f"fast={tm['fast'] - tm['pair']:.1f} ids={tm['ids'] - tm['fast']:.1f} "
+                f"tgt={tm['tgt'] - tm['ids']:.1f} rest={t_end - tm['tgt']:.1f}",
+                flush=True,
+            )
+        except Exception:  # noqa: BLE001
+            pass
 
     def _track_target_lots(self, now: float) -> None:
         """Tracks the fate of target F2 lots (nft_id we plan to sell against) for open trades."""
@@ -782,12 +803,18 @@ class Engine:
                 self._con.execute("UPDATE trades SET mark=?, mark_ts=? WHERE id=?", (mark, now, t["id"]))
 
     def _update_metrics(self, selected: list[dict]) -> dict[str, dict]:
-        """Fetches hourly metrics: last-hour avg price and volume-weighted avg price over 24h (real sales)."""
-        out: dict[str, dict] = {}
-        for col in selected:
+        """Fetches hourly metrics in parallel: last-hour avg price and VWAP over 24h (real sales)."""
+        def _one(col: dict):
             try:
-                m = self.client.metrics(col["id"], group_by="hour")
+                return col["id"], self.client.metrics(col["id"], group_by="hour")
             except Exception:  # noqa: BLE001
+                return col["id"], None
+
+        out: dict[str, dict] = {}
+        with ThreadPoolExecutor(max_workers=min(6, max(1, len(selected))), thread_name_prefix="gf-metrics") as ex:
+            fetched = list(ex.map(_one, selected))
+        for cid, m in fetched:
+            if not m:
                 continue
             hist = m.get("history") or []
             if not hist:
@@ -805,9 +832,9 @@ class Engine:
                     vol += v
                     cnt += v / a
             vwap = (vol / cnt) if cnt > 0 else None
-            out[col["id"]] = {"avg": avg, "vwap": vwap}
+            out[cid] = {"avg": avg, "vwap": vwap}
             self._con.execute(
-                "UPDATE collections SET avg_sale_1h=?, vwap_24h=? WHERE id=?", (avg, vwap, col["id"])
+                "UPDATE collections SET avg_sale_1h=?, vwap_24h=? WHERE id=?", (avg, vwap, cid)
             )
         return out
 
