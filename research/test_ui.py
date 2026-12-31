@@ -56,6 +56,8 @@ print("collections:", len(st["collections"]), "open_trades:", len(st["open_trade
 assert st["rates"]["gram_usd"] and st["rates"]["gram_usd"] > 0, st["rates"]
 assert len(st["recent_closed"]) > 0 and "pnl" in st["recent_closed"][0]
 assert "users" in st and "rates" in st and "recent_closed" in st
+assert "errors" in st and "errors_24h" in st and "warns" in st and "last_error" in st
+print("errors:", st["errors"], "errors_24h:", st["errors_24h"], "warns:", st["warns"], "last_error:", (st["last_error"] or {}).get("ts"))
 assert "opportunities" in st and isinstance(st["opportunities"], list)
 assert "live" in st and "key_present" in st["live"] and "budget" in st["live"]
 print("rates:", st["rates"], "recent_closed:", len(st["recent_closed"]), "users:", st["users"])

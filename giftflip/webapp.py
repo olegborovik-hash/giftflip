@@ -136,6 +136,10 @@ def collect_state(db_path: str | Path) -> dict:
         deep_open = sorted(open_trades, key=lambda t: -(t["expected_net"] or 0))[:30]
         lots = one("SELECT COUNT(*) c FROM lots")
         gone = one("SELECT COUNT(*) c FROM lots WHERE gone_ts IS NOT NULL")
+        errs_total = one("SELECT COUNT(*) c FROM events WHERE kind='error'")
+        errs_24h = one("SELECT COUNT(*) c FROM events WHERE kind='error' AND ts > ?", (time.time() - 86400.0,))
+        warns_total = one("SELECT COUNT(*) c FROM events WHERE kind='warn'")
+        last_err = one("SELECT ts, text FROM events WHERE kind='error' ORDER BY ts DESC LIMIT 1")
         last_poll = one("SELECT MAX(ts) m FROM equity")
         main_cap_row = one("SELECT MIN(capital) c FROM equity")
         eq_rows = q("SELECT ts, equity FROM equity WHERE capital=? ORDER BY ts", (main_cap_row["c"],)) \
@@ -229,7 +233,11 @@ def collect_state(db_path: str | Path) -> dict:
                 "FROM signals ORDER BY id DESC LIMIT 25"
             ),
             "lots": {"tracked": lots["c"], "gone": gone["c"]},
-            "errors": one("SELECT COUNT(*) c FROM events WHERE kind='error'")["c"],
+            "errors": errs_total["c"],
+            "errors_24h": errs_24h["c"],
+            "warns": warns_total["c"],
+            "last_error": ({"ts": last_err["ts"], "text": str(last_err["text"] or "")[:240]}
+                           if last_err else None),
         }
     finally:
         con.close()

@@ -646,7 +646,18 @@ function render(st) {
 
   $('#upd').textContent = 'обновлено ' + new Date().toLocaleTimeString('ru-RU');
   $('#ts').textContent = 'сервер: ' + new Date(st.now*1000).toLocaleString('ru-RU');
-  $('#err').textContent = st.errors ? `ошибок движка: ${st.errors}` : '';
+  const errEl = $('#err');
+  if (st.errors) {
+    const e24 = st.errors_24h ?? st.errors;
+    const le = st.last_error;
+    errEl.className = e24 ? 'err' : 'sec-hint';
+    errEl.style.margin = '0 0 10px';
+    errEl.textContent = `сбои опроса движка: всего ${st.errors} · за 24ч: ${e24}` +
+      (le ? ` · последний ${timeHM(le.ts)}: ${String(le.text || '').slice(0, 90)}` : '');
+    errEl.title = le ? String(le.text || '') : '';
+  } else {
+    errEl.textContent = '';
+  }
 }
 
 async function tick() {

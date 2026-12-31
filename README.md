@@ -186,6 +186,9 @@ Portals**.
 
 ## Документация
 
+- [`docs/OVERVIEW.md`](docs/OVERVIEW.md) — **всё самое важное в одном месте**: стратегия и параметры,
+  глоссарий (включая «ошибку движка»), результаты, скорость, live-запуск с 5000 ₽, доступ, файлы,
+  тесты, FAQ, бэклог.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — модули, поток данных опроса, таблицы SQLite,
   инварианты (VWAP-фильтр, `max_gap_ratio`, haircut λ, paper-выход, портфель).
 - [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) — все API (Portals public/Partner, MRKT,

@@ -110,7 +110,7 @@ required = [
     "giftflip/stress.py", "giftflip/reality.py", "giftflip/runner.py", "giftflip/bot.py", "giftflip/ui.py",
     "giftflip/webapp.py", "giftflip/webapp/index.html", "giftflip/tunnel.py",
     "giftflip/README.md", "giftflip/README_SIM.md",
-    "docs/ARCHITECTURE.md", "docs/API_REFERENCE.md", "docs/DIALOGUE_LOG.md", "docs/VERIFICATION.md",
+    "docs/OVERVIEW.md", "docs/ARCHITECTURE.md", "docs/API_REFERENCE.md", "docs/DIALOGUE_LOG.md", "docs/VERIFICATION.md",
     "docs/RESEARCH_NOTES.md", "docs/BACKLOG.md",
     "docs/results/v2_report.txt", "docs/results/v2_stress.txt",
     "docs/results/night_report.md", "docs/results/night_report.txt", "docs/results/night_stress.txt",

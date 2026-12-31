@@ -1,0 +1,87 @@
+==========================================================================================
+VERIFY  2026-12-31 21:21:17
+==========================================================================================
+[PASS] import giftflip.portals 
+[PASS] import giftflip.portals_partner 
+[PASS] import giftflip.scanner 
+[PASS] import giftflip.planner 
+[PASS] import giftflip.watch 
+[PASS] import giftflip.engine 
+[PASS] import giftflip.stress 
+[PASS] import giftflip.reality 
+[PASS] import giftflip.runner 
+[PASS] import giftflip.live 
+[PASS] import giftflip.ui 
+[PASS] import giftflip.webapp 
+[PASS] import giftflip.tunnel 
+[PASS] import giftflip.bot 
+[PASS] import giftflip.profiles 
+v1 db: {'signals': 51, 'filled': 42, 'missed': 9, 'trades': 42, 'closed': 4, 'open': 38, 'closed_pnl': 5.93}
+v2 db: {'signals': 76, 'filled': 65, 'missed': 9, 'trades': 65, 'closed': 14, 'open': 51, 'closed_pnl': 18.63}
+[PASS] v1 counts 
+[PASS] v2 counts 
+[PASS] v2 report has signals 76 
+[PASS] v2 report has closed 14/18.63 
+[PASS] v2 report has fill rate 87.8 
+[PASS] v2 report has unrealized 82.88 
+night db: {'signals': 418, 'filled': 356, 'missed': 60, 'trades': 356, 'closed': 218, 'open': 138, 'closed_pnl': 278.71}
+[PASS] night counts 
+[PASS] night report has signals 418 
+[PASS] night report has closed 218/278.71 
+[PASS] night report has fill rate 85.6 
+[PASS] night report has unrealized 213.54 
+[PASS] bot token getMe @giftflip_monitor_bot
+[PASS] exists README.md 
+[PASS] exists LICENSE 
+[PASS] exists .gitignore 
+[PASS] exists giftflip/portals.py 
+[PASS] exists giftflip/portals_partner.py 
+[PASS] exists giftflip/live.py 
+[PASS] exists giftflip/engine.py 
+[PASS] exists giftflip/stress.py 
+[PASS] exists giftflip/reality.py 
+[PASS] exists giftflip/runner.py 
+[PASS] exists giftflip/bot.py 
+[PASS] exists giftflip/ui.py 
+[PASS] exists giftflip/webapp.py 
+[PASS] exists giftflip/webapp/index.html 
+[PASS] exists giftflip/tunnel.py 
+[PASS] exists giftflip/README.md 
+[PASS] exists giftflip/README_SIM.md 
+[PASS] exists docs/OVERVIEW.md 
+[PASS] exists docs/ARCHITECTURE.md 
+[PASS] exists docs/API_REFERENCE.md 
+[PASS] exists docs/DIALOGUE_LOG.md 
+[PASS] exists docs/VERIFICATION.md 
+[PASS] exists docs/RESEARCH_NOTES.md 
+[PASS] exists docs/BACKLOG.md 
+[PASS] exists docs/results/v2_report.txt 
+[PASS] exists docs/results/v2_stress.txt 
+[PASS] exists docs/results/night_report.md 
+[PASS] exists docs/results/night_report.txt 
+[PASS] exists docs/results/night_stress.txt 
+[PASS] exists docs/results/night_reality.txt 
+[PASS] exists docs/results/night_analysis.txt 
+[PASS] exists data/giftflip_bot_night.db 
+[PASS] exists data/report-20261231-070429.txt 
+[PASS] exists research/test_engine_unit.py 
+[PASS] exists research/test_stress.py 
+[PASS] exists research/test_profiles.py 
+[PASS] exists research/test_restart.py 
+[PASS] exists research/test_calibrate.py 
+[PASS] exists research/test_fast_fill.py 
+[PASS] exists research/test_filters.py 
+[PASS] exists research/calibrate_lambda.py 
+[PASS] exists research/optimize_filters.py 
+[PASS] exists research/probe_partner_auth.py 
+[PASS] exists research/partner_check.py 
+[PASS] exists giftflip/profiles.py 
+[PASS] exists scripts/monitor_loop.bat 
+[PASS] exists data/giftflip_bot.db 
+[PASS] exists data/giftflip_bot_v2.db 
+[PASS] exists data/report-20261230-111237.txt 
+[PASS] exists data/analysis_v2.txt 
+[PASS] exists data/bot_chats.json 
+[PASS] exists .secrets/giftflip_bot_token.txt 
+
+RESULT: ALL PASS
