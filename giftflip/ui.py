@@ -248,14 +248,20 @@ def stress(engine) -> tuple[str, dict]:
         cells = " · ".join(
             f"P{int(p['capital'])} {p['pnl']:+.2f}" for p in sc["by_capital"]
         )
+        extra = ""
+        if sc.get("fee"):
+            extra += f" · fee {sc['fee']*100:.0f}%"
+        if sc.get("withdraw_fee"):
+            extra += f" · вывод −{sc['withdraw_fee']:g}"
         lines += [
             f"<b>{esc(sc['name'])}</b> · вход +{sc['slip']*100:.0f}% · выход −{sc['exit_cut']*100:.0f}% · "
-            f"λ×{sc['lam_k']:g} · {sc['horizon_h']:.0f}ч · зависшие −{sc['stuck_cut']*100:.0f}%",
-            f"  EV/сделку <b>{sc['avg_ev']:+.2f}</b> (мед. {sc['median_ev']:+.2f}, худшая {sc['worst_trade']:+.2f}) · {cells} GRAM",
+            f"λ×{sc['lam_k']:g} · {sc['horizon_h']:.0f}ч · зависшие −{sc['stuck_cut']*100:.0f}%{extra}",
+            f"  EV <b>{sc['avg_ev']:+.2f}</b> · мед. {sc['median_ev']:+.2f} · худш. {sc['worst_trade']:+.2f} · {cells}",
         ]
     lines.append("")
     lines.append("<i>P&lt;капитал&gt; — EV итогового PnL портфеля, GRAM. Базовый сходится с моделью; "
-                 "остальные — «что если всё хуже».</i>")
+                 "остальные — «что если всё хуже». «Выше издержки» = реалистичный + fee 3% + вывод 0.6 GRAM "
+                 "при зависании лота.</i>")
     return "\n".join(lines), _kb(NAV_BACK)
 
 

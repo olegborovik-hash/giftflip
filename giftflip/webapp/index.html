@@ -47,7 +47,15 @@
   td{padding:6px 8px;border-bottom:1px solid rgba(120,140,190,.08);text-align:right;font-size:13px;white-space:nowrap}
   td.l, th.l{text-align:left}
   tr:hover td{background:rgba(124,92,255,.05)}
-  .scroll{overflow:auto;max-height:420px}
+  .scroll{overflow:auto;max-height:420px;-webkit-overflow-scrolling:touch}
+  .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
+  .tools input,.tools select{background:rgba(255,255,255,.04);border:1px solid var(--line);color:var(--txt);
+    border-radius:8px;padding:5px 9px;font-size:12px;outline:none;min-width:0}
+  .tools input{flex:0 1 240px}
+  .tools input:focus,.tools select:focus{border-color:var(--acc)}
+  th.sortable{cursor:pointer;user-select:none}
+  th.sortable:hover{color:var(--txt)}
+  td.ok, td.bad{font-weight:600}
   .name{font-weight:600}
   .pair{color:var(--mut);font-size:12px}
   .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--line)}
@@ -82,12 +90,25 @@
   <div class="card" id="equity"></div>
 
   <h2>Открытые позиции</h2>
+  <div class="tools">
+    <input id="f-trades" type="search" placeholder="фильтр: коллекция или пара" autocomplete="off">
+    <span id="n-trades" class="mut"></span>
+  </div>
   <div class="card scroll"><table id="trades"></table></div>
 
   <h2>Коллекции</h2>
   <div class="card scroll"><table id="cols"></table></div>
 
   <h2>Последние сигналы</h2>
+  <div class="tools">
+    <select id="f-sigs" title="фильтр по статусу">
+      <option value="">все статусы</option>
+      <option value="filled">filled</option>
+      <option value="missed">missed</option>
+      <option value="pending">pending</option>
+    </select>
+    <span id="n-sigs" class="mut"></span>
+  </div>
   <div class="card scroll"><table id="sigs"></table></div>
 
   <h2>Стресс-тест (худшие сценарии)</h2>
@@ -110,12 +131,47 @@ const num = (v, d=2, sign=false) => {
 const cls = v => Number(v) > 0 ? 'ok' : (Number(v) < 0 ? 'bad' : '');
 const KEY = new URLSearchParams(location.search).get('k') || '';
 
+// client-side table state (survives the 10s auto-refresh)
+const sortState = {
+  trades: {key: 'id', dir: 1},
+  cols: {key: 'sales24', dir: -1},
+  sigs: {key: 'ts', dir: -1},
+};
+let lastState = null;
+const scrollMem = {};
+
+function sortRows(rows, key, dir, numeric) {
+  return rows.slice().sort((a, b) => {
+    let x = a[key], y = b[key];
+    if (x == null) x = numeric ? -Infinity : '';
+    if (y == null) y = numeric ? -Infinity : '';
+    if (numeric) return dir * (Number(x) - Number(y));
+    return dir * String(x).localeCompare(String(y), 'ru');
+  });
+}
+function th(tbl, label, key, numeric, cls = '') {
+  const st = sortState[tbl];
+  const arrow = st.key === key ? (st.dir > 0 ? ' ▲' : ' ▼') : '';
+  return `<th class="sortable ${cls}" data-sort="${tbl}" data-key="${key}" data-num="${numeric ? 1 : 0}">${label}${arrow}</th>`;
+}
+function saveScroll() {
+  ['trades', 'cols', 'sigs'].forEach(t => {
+    const el = $('#' + t) && $('#' + t).parentElement;
+    if (el) scrollMem[t] = el.scrollTop;
+  });
+}
+function restoreScroll(tbl) {
+  const el = $('#' + tbl).parentElement;
+  if (el && scrollMem[tbl] != null) el.scrollTop = scrollMem[tbl];
+}
+
 function kpi(lbl, val, hint, valCls) {
   return `<div class="card kpi"><div class="lbl">${lbl}</div>
     <div class="val ${valCls||''}">${val}</div><div class="hint">${hint||''}</div></div>`;
 }
 
 function render(st) {
+  saveScroll();
   const s = st.signals, t = st.trades;
   $('#kpis').innerHTML =
     kpi('Сигналы', s.total, `исполнено ${s.filled} · пропущено ${s.missed}`) +
@@ -165,43 +221,64 @@ function render(st) {
     $('#equity').innerHTML = '<span class="mut">данных пока мало</span>';
   }
 
-  const ot = st.open_trades || [];
+  const fq = ($('#f-trades').value || '').trim().toLowerCase();
+  const allOt = (st.open_trades || []).map(x => ({
+    ...x, pair: (x.model || '') + ' / ' + (x.backdrop || '')
+  }));
+  const ot = sortRows(
+    allOt.filter(x => !fq || (x.collection + ' ' + x.pair).toLowerCase().includes(fq)),
+    sortState.trades.key, sortState.trades.dir,
+    !['collection', 'pair'].includes(sortState.trades.key));
+  $('#n-trades').textContent = fq ? `показано ${ot.length} из ${allOt.length}` : `${allOt.length} позиций`;
   $('#trades').innerHTML = `
-    <thead><tr><th class="l">#</th><th class="l">Коллекция</th><th class="l">Пара</th>
-      <th>Вход</th><th>Цель</th><th>Ожид.</th><th>Mark</th><th>P24ч</th><th>Возр.,ч</th></tr></thead>
+    <thead><tr>${th('trades', '#', 'id', true, 'l')}${th('trades', 'Коллекция', 'collection', false, 'l')}${th('trades', 'Пара', 'pair', false, 'l')}
+      ${th('trades', 'Вход', 'entry', true)}${th('trades', 'Цель', 'exit_ask', true)}${th('trades', 'Ожид.', 'expected_net', true)}
+      ${th('trades', 'Mark', 'mark', true)}${th('trades', 'P24ч', 'prob_24h', true)}${th('trades', 'Возр.,ч', 'age_h', true)}</tr></thead>
     <tbody>${ot.map(x => `<tr>
       <td class="l mut">${x.id}</td>
       <td class="l name">${esc(x.collection)}</td>
-      <td class="l pair">${esc(x.model)} / ${esc(x.backdrop)}</td>
+      <td class="l pair">${esc(x.pair)}</td>
       <td>${num(x.entry)}</td><td>${num(x.exit_ask)}</td>
       <td class="${cls(x.expected_net)}">${num(x.expected_net,2,true)}</td>
-      <td>${num(x.mark)}</td>
+      <td class="${x.mark == null ? '' : (x.mark < x.entry ? 'bad' : (x.mark >= x.exit_ask ? 'ok' : ''))}">${num(x.mark)}</td>
       <td>${x.prob_24h == null ? '—' : Math.round(x.prob_24h*100)+'%'}</td>
       <td>${x.age_h == null ? '—' : num(x.age_h,1)}</td>
     </tr>`).join('') || '<tr><td colspan="9" class="l mut">открытых позиций нет</td></tr>'}</tbody>`;
+  restoreScroll('trades');
 
-  const cols = st.collections || [];
+  const cols = sortRows(st.collections || [], sortState.cols.key, sortState.cols.dir,
+    sortState.cols.key !== 'name');
   $('#cols').innerHTML = `
-    <thead><tr><th class="l">Коллекция</th><th>Флор</th><th>VWAP24</th><th>Продаж/24ч</th>
-      <th>Листингов</th><th>Оборот</th><th>λ/ч</th></tr></thead>
+    <thead><tr>${th('cols', 'Коллекция', 'name', false, 'l')}${th('cols', 'Флор', 'floor', true)}${th('cols', 'VWAP24', 'vwap', true)}
+      ${th('cols', 'Продаж/24ч', 'sales24', true)}${th('cols', 'Листингов', 'listed', true)}${th('cols', 'Оборот', 'turnover', true)}${th('cols', 'λ/ч', 'hazard', true)}</tr></thead>
     <tbody>${cols.map(c => `<tr>
       <td class="l name">${esc(c.name)}</td>
       <td>${num(c.floor)}</td><td>${num(c.vwap)}</td><td>${c.sales24}</td>
       <td>${c.listed}</td><td>${num(c.turnover)}</td><td>${num(c.hazard,3)}</td>
     </tr>`).join('') || '<tr><td colspan="7" class="l mut">нет коллекций</td></tr>'}</tbody>`;
+  restoreScroll('cols');
 
-  const sigs = st.recent_signals || [];
+  const fs = $('#f-sigs').value;
+  const allS = (st.recent_signals || []).map(x => ({
+    ...x, pair: (x.model || '') + ' / ' + (x.backdrop || '')
+  }));
+  const sigs = sortRows(
+    allS.filter(x => !fs || x.status === fs),
+    sortState.sigs.key, sortState.sigs.dir,
+    !['collection', 'pair', 'status'].includes(sortState.sigs.key));
+  $('#n-sigs').textContent = fs ? `показано ${sigs.length} из ${allS.length}` : `${allS.length} сигналов`;
   $('#sigs').innerHTML = `
-    <thead><tr><th class="l">Время</th><th class="l">Коллекция</th><th class="l">Пара</th>
-      <th>Вход</th><th>Цель</th><th>Ожид.</th><th class="l">Статус</th></tr></thead>
+    <thead><tr>${th('sigs', 'Время', 'ts', true, 'l')}${th('sigs', 'Коллекция', 'collection', false, 'l')}${th('sigs', 'Пара', 'pair', false, 'l')}
+      ${th('sigs', 'Вход', 'entry', true)}${th('sigs', 'Цель', 'exit_ask', true)}${th('sigs', 'Ожид.', 'expected_net', true)}${th('sigs', 'Статус', 'status', false, 'l')}</tr></thead>
     <tbody>${sigs.map(x => `<tr>
       <td class="l mut">${new Date(x.ts*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</td>
       <td class="l name">${esc(x.collection)}</td>
-      <td class="l pair">${esc(x.model)} / ${esc(x.backdrop)}</td>
+      <td class="l pair">${esc(x.pair)}</td>
       <td>${num(x.entry)}</td><td>${num(x.exit_ask)}</td>
       <td class="${cls(x.expected_net)}">${num(x.expected_net,2,true)}</td>
       <td class="l"><span class="badge ${esc(x.status)}">${esc(x.status)}</span></td>
     </tr>`).join('') || '<tr><td colspan="7" class="l mut">сигналов пока нет</td></tr>'}</tbody>`;
+  restoreScroll('sigs');
 
   const stx = st.stress;
   if (stx && stx.scenarios && stx.scenarios.length) {
@@ -260,13 +337,27 @@ async function tick() {
   try {
     const r = await fetch('api/state' + (KEY ? ('?k=' + encodeURIComponent(KEY)) : ''), {cache:'no-store'});
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    render(await r.json());
+    lastState = await r.json();
+    render(lastState);
   } catch (e) {
     $('#upd').textContent = 'нет связи: ' + e.message;
   }
 }
 tick();
 setInterval(tick, 10000);
+
+// sorting: click a header to toggle asc/desc (state survives auto-refresh)
+document.addEventListener('click', e => {
+  const h = e.target.closest('th[data-sort]');
+  if (!h) return;
+  const tbl = h.dataset.sort, key = h.dataset.key, numeric = h.dataset.num === '1';
+  const s = sortState[tbl];
+  if (s.key === key) s.dir = -s.dir;
+  else { s.key = key; s.dir = numeric ? -1 : 1; }
+  if (lastState) render(lastState);
+});
+$('#f-trades').addEventListener('input', () => { if (lastState) render(lastState); });
+$('#f-sigs').addEventListener('change', () => { if (lastState) render(lastState); });
 
 if (window.Telegram && window.Telegram.WebApp) {
   try { const tg = window.Telegram.WebApp; tg.ready(); tg.expand(); } catch (e) {}

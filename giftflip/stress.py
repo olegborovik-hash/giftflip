@@ -9,10 +9,12 @@ pessimistic assumptions:
   horizon_h    — how many hours we wait for a sale
   stuck_cut    — if the lot did not sell in time: forced liquidation at
                  exit_ask * (1 - stuck_cut)
+  fee          — optional seller fee override (e.g. 3% in the "higher costs" scenario)
+  withdraw_fee — optional GRAM charge on a stuck lot (withdrawal 0.6 GRAM)
 
   p_sold     = 1 - exp(-λ * lam_k * horizon_h)
   value_sold = exit_ask*(1-exit_cut)*(1-fee) - entry_adj
-  value_stuck= exit_ask*(1-stuck_cut)*(1-fee) - entry_adj
+  value_stuck= exit_ask*(1-stuck_cut)*(1-fee) - entry_adj - withdraw_fee
   EV         = p_sold*value_sold + (1-p_sold)*value_stuck
   hold_h     = min(horizon_h, 1/(λ*lam_k))  — capital is locked that long
 
@@ -39,6 +41,9 @@ SCENARIOS = [
      "horizon_h": 72.0, "stuck_cut": 0.10},
     {"key": "real", "name": "Реалистичный", "slip": 0.01, "exit_cut": 0.10, "lam_k": 0.5,
      "horizon_h": 24.0, "stuck_cut": 0.25},
+    # same market as "real", but seller fee 3% and +0.6 GRAM withdrawal on a stuck lot
+    {"key": "fees", "name": "Выше издержки (fee3%+вывод)", "slip": 0.01, "exit_cut": 0.10, "lam_k": 0.5,
+     "horizon_h": 24.0, "stuck_cut": 0.25, "fee": 0.03, "withdraw_fee": 0.6},
     {"key": "bad", "name": "Плохой (уёбищный)", "slip": 0.02, "exit_cut": 0.25, "lam_k": 0.25,
      "horizon_h": 48.0, "stuck_cut": 0.40},
     {"key": "hell", "name": "Катастрофа: флор рухнул", "slip": 0.03, "exit_cut": 0.45, "lam_k": 0.10,
@@ -66,12 +71,13 @@ def _trade_ev(t: dict, sc: dict) -> tuple[float, float, float]:
     slip = max(0.0, sc["slip"])
     lam = max(0.0, float(t.get("lam") or 0.0)) * max(0.0, sc["lam_k"])
     horizon = max(0.0, sc["horizon_h"])
-    fee = float(t.get("fee") or 0.02)
+    fee = float(sc.get("fee") or t.get("fee") or 0.02)
+    withdraw_fee = float(sc.get("withdraw_fee") or 0.0)
     entry_adj = float(t["entry"]) * (1 + slip)
     exit_ask = float(t["exit_ask"])
     p_sold = (1 - math.exp(-lam * horizon)) if lam > 0 else 0.0
     value_sold = exit_ask * (1 - sc["exit_cut"]) * (1 - fee) - entry_adj
-    value_stuck = exit_ask * (1 - sc["stuck_cut"]) * (1 - fee) - entry_adj
+    value_stuck = exit_ask * (1 - sc["stuck_cut"]) * (1 - fee) - entry_adj - withdraw_fee
     ev = p_sold * value_sold + (1 - p_sold) * value_stuck
     hold_h = min(horizon, 1.0 / lam) if lam > 0 else horizon
     return ev, hold_h, p_sold
@@ -153,6 +159,7 @@ def format_stress(res: dict) -> str:
     lines.append("")
     lines.append("P<капитал> — EV итогового PnL портфеля с учётом заморозки капитала, GRAM.")
     lines.append("Реалистичный: сдвиг входа +1%, продажа на 10% ниже цели, скорость продаж ×0.5, горизонт 24ч.")
+    lines.append("Выше издержки: как реалистичный, но комиссия продавца 3% и при зависании лота −0.6 GRAM (вывод).")
     lines.append("Плохой: +2%, −25%, ×0.25, 48ч. Катастрофа: +3%, −45%, ×0.1, 72ч; незакрытые лоты −40/60%.")
     return "\n".join(lines)
 

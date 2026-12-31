@@ -101,7 +101,7 @@ required = [
     "docs/ARCHITECTURE.md", "docs/API_REFERENCE.md", "docs/DIALOGUE_LOG.md", "docs/VERIFICATION.md",
     "docs/RESEARCH_NOTES.md", "docs/BACKLOG.md",
     "docs/results/v2_report.txt", "docs/results/v2_stress.txt",
-    "research/test_engine_unit.py",
+    "research/test_engine_unit.py", "research/test_stress.py",
     "scripts/monitor_loop.bat", "data/giftflip_bot.db", "data/giftflip_bot_v2.db",
     "data/report-20261230-111237.txt", "data/analysis_v2.txt", "data/bot_chats.json",
     ".secrets/giftflip_bot_token.txt",

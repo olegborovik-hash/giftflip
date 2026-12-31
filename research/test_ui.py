@@ -15,6 +15,9 @@ for key in ("menu", "status", "report", "positions", "top", "collections", "sign
     print(f"{key:12} len={len(text):4d} buttons={sum(len(r) for r in kb['inline_keyboard'])}")
 print("\n--- sample: menu ---\n" + ui.render(e, "menu")[0])
 print("\n--- sample: status ---\n" + ui.render(e, "status")[0][:700])
+st_txt, _ = ui.render(e, "stress")
+assert "Выше издержки" in st_txt and len(st_txt) <= 4096, len(st_txt)
+print("stress view: fees scenario present, len", len(st_txt))
 
 st = collect_state("data/giftflip_bot_night.db")
 print("\nstate keys:", sorted(st.keys()))
@@ -37,6 +40,9 @@ try:
     with urllib.request.urlopen("http://127.0.0.1:8799/", timeout=10) as r:
         html = r.read().decode("utf-8")
     print("\nGET / ->", r.status, len(html), "html, has GiftFlip:", "GiftFlip Monitor" in html)
+    for marker in ("data-sort", "f-trades", "f-sigs", "sortState", "sortRows", "setInterval(tick, 10000)"):
+        assert marker in html, marker
+    print("dashboard sort/filter/auto-refresh markers ok")
     with urllib.request.urlopen("http://127.0.0.1:8799/api/state", timeout=10) as r:
         data = json.loads(r.read().decode("utf-8"))
     print("GET /api/state ->", r.status, "keys:", sorted(data.keys())[:5], "... trades:", data["trades"]["total"])
