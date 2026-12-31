@@ -407,7 +407,9 @@ class Engine:
                 by_col_pairs.setdefault(key[0], []).append((min(float(x["price"]) for x in lots), key))
             to_fetch: list[tuple[str, str, str]] = []
             for cid, lst in by_col_pairs.items():
-                lst.sort()
+                # deterministic pool order by pair key (NOT by price: prices change between polls
+                # and would reshuffle the rotation window, defeating the pair-book cache)
+                lst.sort(key=lambda kv: (kv[1][1], kv[1][2]))
                 pool: list[tuple[str, str, str]] = []
                 for _, key in lst:
                     if key not in pool:
