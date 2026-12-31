@@ -636,6 +636,9 @@ try {
     const el = document.getElementById(a.getAttribute('href').slice(1));
     if (el) spy.observe(el);
   });
+  const markTop = () => navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#top'));
+  markTop();
+  window.addEventListener('scroll', () => { if (window.scrollY < 80) markTop(); }, {passive: true});
 } catch (e) {}
 
 if (window.Telegram && window.Telegram.WebApp) {
