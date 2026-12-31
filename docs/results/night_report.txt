@@ -1,0 +1,42 @@
+GIFTFLIP — PAPER-СИМУЛЯЦИЯ (реальных сделок нет)
+uptime: 166 мин | опросов: 104 | коллекций: 12
+Сигналы: 418 {'filled': 356, 'missed': 60, 'pending': 2} | fill rate: 85.6%
+  пропуски: {'dup': 12, 'gone': 45, 'price_up 10.57->10.59': 1, 'price_up 9.0->9.2': 1, 'price_up 9.17->9.33': 1}
+Сделки (paper): 356 (открыто 138, закрыто 218)
+  ожидаемая прибыль на сделку: avg +1.39 (мед. 0.81) GRAM | EV24: 1.26
+  закрытые: avg 1.28 GRAM, винрейт 100.0%, сумма 278.71
+  открытые (бумажная оценка по цели, НЕ реализовано): 213.54
+  лоты у флора: 3524 отслежено, 2489 ушло
+  по источникам: below_prev_floor: 4 сигн / fill 75.0%, pair_gap: 414 сигн / fill 85.7%
+  открытые: mark<цели 2 из 138, в минусе 0; худшая #18 Ice Cream (+0.02)
+
+Портфели по капиталу:
+       50 GRAM: сделок 10, equity 60.20, realized +4.95, open 5 (+5.25), maxDD 0.00, return +20.40%
+
+коллекции (floor / VWAP24 / sales24 / listed / lam):
+  Creamy Bowl            floor    9.70 vwap   12.68 sales24  4185 listed  13246 lam 0.232
+  Chill Flame            floor    9.17 vwap    9.95 sales24  2337 listed   2400 lam 0.201
+  Vice Cream             floor    9.17 vwap   10.65 sales24  2130 listed   2266 lam 0.232
+  Lunar Snake            floor    9.17 vwap    9.42 sales24  1245 listed   1377 lam 0.122
+  Ice Cream              floor    9.17 vwap   11.23 sales24   930 listed   2427 lam 0.129
+  Lol Pop                floor    9.19 vwap   10.15 sales24   923 listed   3187 lam 0.134
+  Instant Ramen          floor    9.17 vwap    9.66 sales24   903 listed   1543 lam 0.115
+  Pool Float             floor    9.17 vwap   10.09 sales24   788 listed   1825 lam 0.112
+  Liberty Figure         floor   10.64 vwap   28.30 sales24   754 listed   2325 lam 0.040
+  Snoop Dogg             floor   11.34 vwap   23.08 sales24   723 listed   2684 lam 0.039
+  Myth Mask              floor   16.73 vwap   26.53 sales24   716 listed   3869 lam 0.043
+  Xmas Stocking          floor    9.18 vwap   11.05 sales24   704 listed   2068 lam 0.092
+
+последние сделки:
+  #356 Creamy Bowl        Spring Sakura /Burgundy     entry 9.69 ask 10.99 exp +1.08 open mark 10.99
+  #355 Myth Mask          Uni Dream     /Celtic Blue  entry 16.97 ask 24.99 exp +7.52 open mark 24.99
+  #354 Creamy Bowl        Coney Island  /English Viol entry 9.70 ask 10.89 exp +0.97 open mark 10.89
+  #353 Creamy Bowl        Coney Island  /Mystic Pearl entry 9.70 ask 10.84 exp +0.92 open mark 10.84
+  #352 Creamy Bowl        Surf Sundae   /Copper       entry 9.70 ask 10.90 exp +0.98 open mark 10.90
+  #351 Creamy Bowl        Great Pyramid /Light Olive  entry 9.70 ask 10.99 exp +1.07 open mark 10.99
+  #350 Lol Pop            Prisma        /Lavender     entry 9.19 ask 11.99 exp +2.56 open mark 11.99
+  #349 Instant Ramen      Bacon         /Rosewood     entry 9.17 ask 9.99 exp +0.62 open mark 9.99
+  #348 Chill Flame        Iron Rose     /Satin Gold   entry 9.19 ask 10.20 exp +0.81 open mark 10.20
+  #347 Myth Mask          Cyber Knight  /Persimmon    entry 17.00 ask 19.99 exp +2.59 open mark 19.99
+  #346 Liberty Figure     West Egg      /Chestnut     entry 10.66 ask 11.99 exp +1.09 open mark 11.99
+  #345 Ice Cream          Precious      /Gunship Gree entry 9.17 ask 9.98 exp +0.61 open mark 9.98

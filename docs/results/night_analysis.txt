@@ -1,0 +1,51 @@
+GIFTFLIP FINAL ANALYSIS  period: 2026-12-30 22:49 — 10:02  (673 min, 11.22 h)
+
+SIGNALS: total 418  by status {'filled': 356, 'missed': 60, 'pending': 2}  by source {'pair_gap': 414, 'below_prev_floor': 4}
+  missed reasons: {'gone': 45, 'price_up': 3, 'dup': 12}
+  signals/hour: 37.3; filled/hour: 31.7; missed share: 14.4%
+  median discount_pct: 10.11%  median expected_net: 0.81 GRAM
+
+PAPER TRADES: 356 (filled signals), open 138, closed 218
+  avg entry: 9.61  avg exit_ask: 11.22  avg expected net: 1.387 GRAM
+  max expected net: 7.52  median expected: 0.81
+  model P(1h) median 17%, P(6h) 67%, P(24h) 99%, P(72h) 100%
+  CLOSED: 218  avg pnl +1.278 GRAM  median +0.800  win rate 100.0%  sum +278.71 GRAM  median hold 1.83h
+  OPEN: 138  marked pnl sum +213.55, avg +1.547 GRAM
+
+PORTFOLIOS (equity snapshots from DB):
+  capital    equity      pnl    ret%    maxDD  maxDD%  taken
+       50     60.20   +10.20  +20.40     1.09    2.18    356
+
+EXTRAPOLATION (naive linear, same signal/fill rate; NOT a profit guarantee):
+  filled signals/hour: 31.73; avg expected net 1.387 GRAM -> unlimited capital: 761.4 trades/day = 1056.18 GRAM/day; week 7393.24 GRAM
+       50 GRAM bucket: test PnL +10.20 GRAM (673 min) -> linear day +21.82, week +152.73 GRAM | avg entry 9.61
+
+PER COLLECTION (signals/trades):
+  Creamy Bowl              sig  87 filled  71 missed  16 avgExp  1.21 closed 56 pnl +67.19
+  Chill Flame              sig  53 filled  45 missed   8 avgExp  1.26 closed 33 pnl +40.95
+  Vice Cream               sig  38 filled  30 missed   8 avgExp  1.21 closed 26 pnl +33.93
+  Instant Ramen            sig  34 filled  30 missed   4 avgExp  0.85 closed 16 pnl +11.65
+  Lol Pop                  sig  33 filled  28 missed   5 avgExp  1.64 closed 14 pnl +26.02
+  Ice Cream                sig  32 filled  28 missed   3 avgExp  1.14 closed 15 pnl +16.04
+  Snoop Dogg               sig  31 filled  27 missed   4 avgExp  2.74 closed  8 pnl +16.20
+  Xmas Stocking            sig  30 filled  24 missed   6 avgExp  0.88 closed 15 pnl +13.09
+  Pool Float               sig  25 filled  24 missed   1 avgExp  1.47 closed 14 pnl +20.19
+  Liberty Figure           sig  20 filled  18 missed   2 avgExp  2.00 closed  8 pnl +19.01
+  Lunar Snake              sig  16 filled  14 missed   1 avgExp  0.76 closed  8 pnl  +5.88
+  Whip Cupcake             sig  10 filled   8 missed   2 avgExp  1.12 closed  1 pnl  +0.69
+  Myth Mask                sig   9 filled   9 missed   0 avgExp  2.83 closed  4 pnl  +7.86
+
+COLLECTION SNAPSHOT (last poll):
+  Creamy Bowl              floor     9.70 listed  13246 sales24  4185 turnover 0.32 avg1h 12.00
+  Chill Flame              floor     9.17 listed   2400 sales24  2337 turnover 0.97 avg1h 18.83
+  Vice Cream               floor     9.17 listed   2266 sales24  2130 turnover 0.94 avg1h 11.35
+  Lunar Snake              floor     9.17 listed   1377 sales24  1245 turnover 0.90 avg1h 9.26
+  Ice Cream                floor     9.17 listed   2427 sales24   930 turnover 0.38 avg1h 9.24
+  Lol Pop                  floor     9.19 listed   3187 sales24   923 turnover 0.29 avg1h 9.64
+  Instant Ramen            floor     9.17 listed   1543 sales24   903 turnover 0.59 avg1h 9.20
+  Pool Float               floor     9.17 listed   1825 sales24   788 turnover 0.43 avg1h 9.18
+  Liberty Figure           floor    10.64 listed   2325 sales24   754 turnover 0.32 avg1h 22.19
+  Snoop Dogg               floor    11.34 listed   2684 sales24   723 turnover 0.27 avg1h 24.13
+  Myth Mask                floor    16.73 listed   3869 sales24   716 turnover 0.19 avg1h 17.60
+  Xmas Stocking            floor     9.18 listed   2068 sales24   704 turnover 0.34 avg1h 9.84
+  Whip Cupcake             floor     9.17 listed   1258 sales24   696 turnover 0.55 avg1h 9.39

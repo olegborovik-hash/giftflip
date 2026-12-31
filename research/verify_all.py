@@ -77,6 +77,17 @@ check("v2 report has closed 14/18.63", "закрыто 14" in r2 and "сумма
 check("v2 report has fill rate 87.8", "fill rate: 87.8%" in r2)
 check("v2 report has unrealized 82.88", "82.88" in r2)
 
+# 2b. night DB vs final report
+night = db_stats(str(ROOT / "data" / "giftflip_bot_night.db"))
+log(f"night db: {night}")
+check("night counts", night == {"signals": 418, "filled": 356, "missed": 60, "trades": 356,
+                                "closed": 218, "open": 138, "closed_pnl": 278.71})
+rn = (ROOT / "data" / "report-20261231-070429.txt").read_text(encoding="utf-8")
+check("night report has signals 418", "Сигналы: 418" in rn)
+check("night report has closed 218/278.71", "закрыто 218" in rn and "сумма 278.71" in rn)
+check("night report has fill rate 85.6", "fill rate: 85.6%" in rn)
+check("night report has unrealized 213.54", "213.54" in rn)
+
 # 3. bot token getMe
 tok_file = ROOT / ".secrets" / "giftflip_bot_token.txt"
 if tok_file.exists():
@@ -101,6 +112,9 @@ required = [
     "docs/ARCHITECTURE.md", "docs/API_REFERENCE.md", "docs/DIALOGUE_LOG.md", "docs/VERIFICATION.md",
     "docs/RESEARCH_NOTES.md", "docs/BACKLOG.md",
     "docs/results/v2_report.txt", "docs/results/v2_stress.txt",
+    "docs/results/night_report.md", "docs/results/night_report.txt", "docs/results/night_stress.txt",
+    "docs/results/night_reality.txt", "docs/results/night_analysis.txt",
+    "data/giftflip_bot_night.db", "data/report-20261231-070429.txt",
     "research/test_engine_unit.py", "research/test_stress.py",
     "scripts/monitor_loop.bat", "data/giftflip_bot.db", "data/giftflip_bot_v2.db",
     "data/report-20261230-111237.txt", "data/analysis_v2.txt", "data/bot_chats.json",
