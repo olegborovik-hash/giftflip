@@ -87,7 +87,7 @@ def _iso_ts(value) -> float | None:
 @dataclass
 class Config:
     collections: int = 12
-    interval: float = 30.0
+    interval: float = 15.0
     fast_fill: bool = True  # immediate re-check of top fresh signals within the same poll
     fast_fill_max: int = 3
     min_profit: float = 1.0  # quality filter: expected net >= 1.0 GRAM (research/optimize_filters.py)

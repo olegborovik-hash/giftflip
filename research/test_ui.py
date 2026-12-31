@@ -42,6 +42,8 @@ assert "Ошибки и сводка" in err_txt and "За 24ч" in err_txt
 guide_txt, _ = ui.render(e, "guide")
 assert "Как читать GiftFlip" in guide_txt and "realized" in guide_txt and "paper-режим" in guide_txt
 assert len(guide_txt) <= 4096, len(guide_txt)
+assert "keyboard" in ui.REPLY_KEYBOARD and ui.REPLY_MAP.get("🔥 сейчас") == "now"
+assert ui.REPLY_MAP.get("📖 гайд") == "guide" and "Portals" in ui.WELCOME
 print("views now/live/errors/guide ok: lens", len(now_txt), len(live_txt), len(err_txt), len(guide_txt))
 assert e.stats().get("last24h") and "realized" in e.stats()["last24h"]
 
@@ -76,7 +78,7 @@ try:
     print("\nGET / ->", r.status, len(html), "html, has GiftFlip:", "GiftFlip Monitor" in html)
     for marker in ("data-sort", "f-trades", "f-sigs", "sortState", "sortRows", "moneyHTML",
                    "setInterval(tick, 10000)", "sec-closed", "RATE", "sec-now", "sec-live",
-                   "opportunities", "IntersectionObserver", "target_fate"):
+                   "opportunities", "IntersectionObserver", "target_fate", "f-closed"):
         assert marker in html, marker
     print("dashboard sort/filter/auto-refresh/USD/closed/now/live markers ok")
     with urllib.request.urlopen("http://127.0.0.1:8799/api/state", timeout=10) as r:

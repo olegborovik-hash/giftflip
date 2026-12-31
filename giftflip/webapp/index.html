@@ -12,7 +12,11 @@
     --acc:#6c5ce7; --acc-soft:rgba(108,92,231,.15); --cyan:#22d3ee;
     --ok:#34d399; --bad:#f87171; --warn:#fbbf24;
   }
-  *{box-sizing:border-box}
+  *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#2a3652 transparent}
+  *::-webkit-scrollbar{width:8px;height:8px}
+  *::-webkit-scrollbar-thumb{background:#2a3652;border-radius:8px}
+  *::-webkit-scrollbar-track{background:transparent}
+  ::selection{background:rgba(108,92,231,.35)}
   html{scroll-behavior:smooth}
   body{margin:0;background:
     radial-gradient(900px 520px at 10% -10%, rgba(108,92,231,.16) 0%, transparent 60%),
@@ -59,8 +63,12 @@
   .sec-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
   .sec-head h2{font-size:15px;font-weight:650;margin:0;letter-spacing:.1px}
   .sec-hint{font-size:12px;color:var(--mut);margin:0}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;
+    transition:border-color .18s ease, box-shadow .18s ease}
   .card.pad0{padding:0}
+  .card:hover{border-color:#2a3750}
+  .kpi.big{background:linear-gradient(180deg, rgba(108,92,231,.12), rgba(18,24,38,0) 58%), var(--card);
+    border-color:rgba(108,92,231,.24)}
   .err{color:var(--bad);font-size:12px;margin:0 0 10px}
 
   /* KPIs */
@@ -81,7 +89,10 @@
   .now-note{font-size:12.5px;color:var(--mut);margin-bottom:12px}
   .now-note b{color:var(--txt);font-weight:600}
   .opps{display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:12px}
-  .opp{position:relative;overflow:hidden}
+  .opp{position:relative;overflow:hidden;transition:transform .15s ease, border-color .15s ease, box-shadow .15s ease}
+  .opp:hover{transform:translateY(-1px);border-color:rgba(108,92,231,.42);box-shadow:0 10px 24px rgba(0,0,0,.35)}
+  .opp::before{content:"";position:absolute;left:0;top:0;right:0;height:2px;
+    background:linear-gradient(90deg, var(--acc), var(--cyan));opacity:.55}
   .opp .cap{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--mut);margin-bottom:5px}
   .opp .name{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .opp .pair{font-size:12px;color:var(--mut);margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -243,7 +254,10 @@
         <h2>Закрытые сделки</h2>
         <p class="sec-hint">paper-сделки, уже «проданные» по правилам симуляции</p>
       </div>
-      <div class="tools"><span id="n-closed" class="mut"></span></div>
+      <div class="tools">
+        <input id="f-closed" type="search" placeholder="Поиск по коллекции или паре…" autocomplete="off">
+        <span id="n-closed" class="mut"></span>
+      </div>
       <div class="card pad0 scroll"><table id="closed"></table></div>
     </section>
 
@@ -485,12 +499,16 @@ function render(st) {
     </tr>`).join('') || '<tr><td colspan="9" class="l empty">открытых позиций нет</td></tr>'}</tbody>`;
   restoreScroll('trades');
 
+  const fqc = ($('#f-closed').value || '').trim().toLowerCase();
   const allCl = (st.recent_closed || []).map(x => ({
     ...x, pair: (x.model || '') + ' / ' + (x.backdrop || '')
   }));
-  const cl = sortRows(allCl, sortState.closed.key, sortState.closed.dir,
+  const cl = sortRows(
+    allCl.filter(x => !fqc || (x.collection + ' ' + x.pair).toLowerCase().includes(fqc)),
+    sortState.closed.key, sortState.closed.dir,
     !['collection', 'pair'].includes(sortState.closed.key));
-  $('#n-closed').textContent = `последние ${cl.length} · всего закрыто ${t.closed}`;
+  $('#n-closed').textContent = fqc ? `показано ${cl.length} из ${allCl.length}`
+    : `последние ${cl.length} · всего закрыто ${t.closed}`;
   $('#closed').innerHTML = `
     <thead><tr>${th('closed', '#', 'id', true, 'l')}${th('closed', 'Коллекция', 'collection', false, 'l')}${th('closed', 'Пара', 'pair', false, 'l')}
       ${th('closed', 'Вход', 'entry', true)}${th('closed', 'Выход', 'exit_price', true)}${th('closed', 'PnL', 'pnl', true)}
@@ -621,6 +639,7 @@ document.addEventListener('click', e => {
   if (lastState) render(lastState);
 });
 $('#f-trades').addEventListener('input', () => { if (lastState) render(lastState); });
+$('#f-closed').addEventListener('input', () => { if (lastState) render(lastState); });
 $('#f-sigs').addEventListener('change', () => { if (lastState) render(lastState); });
 
 // scroll-spy: highlight the sidebar item of the section in view

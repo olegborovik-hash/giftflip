@@ -252,7 +252,7 @@ def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="giftflip.runner")
     parser.add_argument("--minutes", type=float, default=110.0)
-    parser.add_argument("--interval", type=float, default=30.0)
+    parser.add_argument("--interval", type=float, default=15.0)
     parser.add_argument("--collections", type=int, default=12)
     parser.add_argument("--min-profit", type=float, default=1.0)
     parser.add_argument("--min-sales", type=int, default=150)
@@ -366,7 +366,8 @@ def main(argv: list[str] | None = None) -> int:
                     chats.add(chat_id)
                     save_chats(chats)
                 try:
-                    bot.post("answerCallbackQuery", {"callback_query_id": cqid})
+                    extra = {"text": "Обновлено ✅"} if data == "refresh" else {}
+                    bot.post("answerCallbackQuery", {"callback_query_id": cqid, **extra})
                 except Exception:  # noqa: BLE001
                     pass
                 if not mid:
@@ -417,6 +418,23 @@ def main(argv: list[str] | None = None) -> int:
             if not cmd:
                 continue
             ctx = view_ctx(profiles, prof)
+            # reply-keyboard buttons (bottom of chat) -> text messages mapped to views
+            reply_key = ui.REPLY_MAP.get(text.strip().lower())
+            if reply_key:
+                try:
+                    view_text, kb = ui.render(engine, reply_key, ctx)
+                    bot.send(chat_id, view_text, reply_markup=kb)
+                except Exception as exc:  # noqa: BLE001
+                    bot.send(chat_id, f"⚠️ ошибка: {exc}", parse_mode=None)
+                continue
+            if cmd == "/start":
+                bot.send(chat_id, ui.WELCOME, reply_markup=ui.REPLY_KEYBOARD)
+                try:
+                    view_text, kb = ui.render(engine, "menu", ctx)
+                    bot.send(chat_id, view_text, reply_markup=kb)
+                except Exception as exc:  # noqa: BLE001
+                    bot.send(chat_id, f"⚠️ ошибка: {exc}", parse_mode=None)
+                continue
             # --- owner-only admin commands ---
             if cmd in ("/allow", "/deny", "/budget"):
                 if prof.get("role") != "owner":
