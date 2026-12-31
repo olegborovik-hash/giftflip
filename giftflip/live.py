@@ -183,6 +183,8 @@ def run(
     do_list: bool = True,
     precheck: bool = True,
     rps: float = 1.0,
+    max_per_collection: int = 2,
+    daily_budget: Decimal | None = None,
 ) -> list[dict]:
     """Evaluate candidates and either print the plan (dry-run) or execute it (live).
 
@@ -198,17 +200,40 @@ def run(
     if live and partner is None:
         partner = _partner(token, None, rps)
 
-    # ---- select candidates (budget + positions + optional public pre-check) ----
+    # ---- risk state from the journal: active positions, per-collection cap, daily spend ----
+    state = _active_listings(Path(journal_path))
+    active = [s for s in state.values() if s.get("active")]
+    existing_positions = len(active)
+    per_col_existing: dict[str, int] = {}
+    for s in active:
+        c = s.get("collection") or "?"
+        per_col_existing[c] = per_col_existing.get(c, 0) + 1
+    day_start = time.time() - 86400
+    used_today = Decimal("0")
+    for rec in _read_journal(journal_path):
+        if rec.get("result") in ("bought", "bought_listed") and _parse_ts(rec.get("ts")) >= day_start:
+            try:
+                used_today += Decimal(str(rec.get("entry") or 0))
+            except Exception:  # noqa: BLE001
+                pass
+    slots = max(0, max_positions - existing_positions)
+    daily_cap = max_budget if daily_budget is None else daily_budget
+    budget_left = min(max_budget, max(Decimal("0"), daily_cap - used_today))
+
+    # ---- select candidates (budget + positions + per-collection cap + optional pre-check) ----
     selected: list[dict] = []
     results: list[dict] = []
+    selected_col: dict[str, int] = {}
     spent_planned = Decimal("0")
     for c in candidates:
         ev = evaluate(c, target, max_gap_ratio)
         if ev is None:
             continue
-        if len(selected) >= max_positions:
+        if len(selected) >= slots:
             break
-        if spent_planned + ev["entry"] > max_budget:
+        if per_col_existing.get(ev["collection"], 0) + selected_col.get(ev["collection"], 0) >= max_per_collection:
+            continue
+        if spent_planned + ev["entry"] > budget_left:
             continue
         rec = {
             "nft_id": ev["nft_id"], "collection": ev["collection"], "model": ev["model"],
@@ -229,6 +254,7 @@ def run(
             rec["availability"] = "fast: price cap in buy request"
         rec["_ev"] = ev
         selected.append(rec)
+        selected_col[ev["collection"]] = selected_col.get(ev["collection"], 0) + 1
         spent_planned += ev["entry"]
 
     if not live:
@@ -356,7 +382,7 @@ def _active_listings(journal_path: Path) -> dict[str, dict]:
             state[nid] = {
                 "nft_id": nid, "exit_ask": Decimal(str(rec.get("exit_ask"))),
                 "last_price": Decimal(str(rec.get("list_price") or rec.get("exit_ask"))),
-                "listed_ts": _parse_ts(rec.get("ts")),
+                "listed_ts": _parse_ts(rec.get("ts")), "collection": rec.get("collection") or "?",
                 "steps_done": 0, "active": True,
             }
         elif nid in state and rec.get("event") == "step_down":
@@ -459,7 +485,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--target", type=float, default=1.0)
     ap.add_argument("--max-gap-ratio", type=float, default=1.5)
     ap.add_argument("--max-budget", type=float, default=50.0, help="max GRAM to spend in this run")
-    ap.add_argument("--max-positions", type=int, default=3)
+    ap.add_argument("--max-positions", type=int, default=3, help="max concurrent positions incl. existing from journal")
+    ap.add_argument("--max-per-collection", type=int, default=2)
+    ap.add_argument("--daily-budget", type=float, default=0.0, help="max GRAM spent per 24h (0 = same as max-budget)")
     ap.add_argument("--fast", action="store_true", help="skip public pre-check in live mode (price cap in buy)")
     ap.add_argument("--rps", type=float, default=1.0, help="partner API requests/sec (free=1, paid=5/20)")
     ap.add_argument("--live", action="store_true", help="actually buy/list/offer (requires --confirm + token)")
@@ -498,6 +526,8 @@ def main(argv: list[str] | None = None) -> int:
         journal_path=Path(args.journal),
         precheck=not args.fast,
         rps=args.rps,
+        max_per_collection=args.max_per_collection,
+        daily_budget=Decimal(str(args.daily_budget)) if args.daily_budget else None,
     ):
         print(f"  {r['result']:22} {r['nft_id']} {r['collection']} {r['model']}/{r['backdrop']} "
               f"entry {r['entry']} exit {r['exit_ask']} exp {r['expected_net']} ({r['availability']})")

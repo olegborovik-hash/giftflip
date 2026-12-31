@@ -7,10 +7,12 @@ from decimal import Decimal
 from giftflip.live import manage_positions, run, run_offers
 
 JOURNAL = "data/_test_live_journal.jsonl"
-try:
-    os.remove(JOURNAL)
-except OSError:
-    pass
+JOURNAL2 = "data/_test_live_journal2.jsonl"
+for _j in (JOURNAL, JOURNAL2):
+    try:
+        os.remove(_j)
+    except OSError:
+        pass
 
 
 class FakePublic:
@@ -85,12 +87,27 @@ class FakePartner2:
 
 
 p2 = FakePartner2()
-res = run(cands, live=True, confirm=True, partner=p2, public=pub, precheck=False, journal_path=JOURNAL,
+res = run(cands, live=True, confirm=True, partner=p2, public=pub, precheck=False, journal_path=JOURNAL2,
           target=Decimal("1.0"), max_gap_ratio=Decimal("1.5"), max_budget=Decimal("100"), max_positions=5)
 assert p2.calls[0] == ("buy", [{"id": "n1", "price": "9.20"}, {"id": "n2", "price": "9.20"}]), p2.calls
 assert p2.calls[1] == ("list", "n1", "11.80")
 assert [r["result"] for r in res] == ["bought_listed", "buy_failed"], res
 print("fast batch buy ok: one buy call for 2 lots, n2 failed")
+
+# 4b) risk caps from the journal: JOURNAL2 already has active n1 in collection C
+res = run(cands, live=False, public=pub, journal_path=JOURNAL2,
+          target=Decimal("0.30"), max_gap_ratio=Decimal("1.5"), max_budget=Decimal("100"), max_positions=1)
+assert res == [], f"max_positions=1 with 1 active should block new entries: {res}"
+res = run(cands, live=False, public=pub, journal_path=JOURNAL2, max_per_collection=1,
+          target=Decimal("0.30"), max_gap_ratio=Decimal("1.5"), max_budget=Decimal("100"), max_positions=5)
+assert res == [], f"max_per_collection=1 with 1 active in C should block C: {res}"
+res = run(cands, live=False, public=pub, journal_path=JOURNAL2, max_per_collection=3,
+          target=Decimal("0.30"), max_gap_ratio=Decimal("1.5"), max_budget=Decimal("100"), max_positions=5)
+assert sorted((r["nft_id"], r["result"]) for r in res) == sorted([("n1", "planned"), ("n2", "skipped")]), res
+res = run(cands, live=False, public=pub, journal_path=JOURNAL2, daily_budget=Decimal("5"),
+          target=Decimal("0.30"), max_gap_ratio=Decimal("1.5"), max_budget=Decimal("100"), max_positions=5)
+assert res == [], f"daily_budget=5 already spent 9.2 in 24h -> no entry: {res}"
+print("live risk caps ok: positions, per-collection, daily budget")
 
 # 5) offers: dry-run plans, live calls create_offer
 offers = [
@@ -160,7 +177,7 @@ mprec = manage_positions(pub_sold, now=time.time(), journal_path=mj)
 assert mprec[0]["event"] == "sold_or_gone", mprec
 print("manage step-down ok:", mp.calls)
 
-for f in (JOURNAL, mj):
+for f in (JOURNAL, JOURNAL2, mj):
     try:
         os.remove(f)
     except OSError:

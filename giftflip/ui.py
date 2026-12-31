@@ -95,11 +95,11 @@ WELCOME = (
 )
 
 
-def _page_kb(base: str, page: int, total: int) -> dict:
+def _page_kb(base: str, page: int, total: int, page_size: int = PAGE_SIZE) -> dict:
     nav: list[tuple[str, str]] = [("🔄 Обновить", "refresh")]
     if page > 1:
         nav.append(("◀ Назад", f"{base}:{page - 1}"))
-    if page * PAGE_SIZE < total:
+    if page * page_size < total:
         nav.append(("Ещё ▶", f"{base}:{page + 1}"))
     return _kb([nav, [("🔥 Сейчас", "now"), ("📖 Гайд", "guide"), ("🏠 Меню", "menu")]])
 
@@ -136,7 +136,8 @@ def more(engine) -> tuple[str, dict]:
         [("💼 Позиции", "positions"), ("🏆 Топ", "top")],
         [("🗂 Коллекции", "collections"), ("📡 Сигналы", "signals")],
         [("😱 Стресс", "stress"), ("🧪 Реальность", "reality")],
-        [("🛠 Ошибки", "errors"), ("🏠 Меню", "menu")],
+        [("📉 График", "chart"), ("🛠 Ошибки", "errors")],
+        [("🏠 Меню", "menu")],
     ])
     return "\n".join(lines), kb
 
@@ -262,29 +263,39 @@ def signals(engine, page: int = 1) -> tuple[str, dict]:
     return "\n".join(lines), _page_kb("signals", page, total)
 
 
-def now_view(engine) -> tuple[str, dict]:
-    """Fresh still-listed opportunities for manual trading / paper alerts."""
+def now_view(engine, page: int = 1, page_size: int = 10) -> tuple[str, dict]:
+    """Fresh still-listed opportunities for manual trading / paper alerts (paged, 10 per page)."""
     s = engine.stats()
     rate = s.get("gram_usd")
-    opps = engine.opportunities(limit=10)
+    page = max(1, int(page))
+    all_opps = engine.opportunities(limit=40)
+    total = len(all_opps)
+    pages = max(1, (total + page_size - 1) // page_size)
+    if page > pages:
+        page = pages
+    opps = all_opps[(page - 1) * page_size: page * page_size]
     lines = [
         "🔥 <b>Лучшие возможности сейчас</b>",
         "<i>Portals → коллекция/пара → вход ≤ цены входа → продажа по цели. Прибыль после 2%.</i>",
     ]
+    if total > page_size:
+        lines.append(f"стр. {page}/{pages}")
     if not opps:
-        lines.append("Сейчас пусто — ждём следующий опрос.")
-    for i, o in enumerate(opps, 1):
+        lines.append("Сейчас пусто — ждём следующий опрос." if page == 1 else "Дальше пусто.")
+    base_idx = (page - 1) * page_size
+    for i, o in enumerate(opps, base_idx + 1):
         lines.append(
             f"{i}. <b>{esc(o['collection'][:16])}</b> {esc(o['model'][:10])}/{esc(o['backdrop'][:8])} · "
             f"{o['price']:.2f}→{o['exit_ask']:.2f} · <b>{_both(o['expected_now'], rate, True)}</b> · {o['age_min']:.0f}м"
         )
     l24 = s.get("last24h") or {}
-    if l24:
+    if page == 1 and l24:
         lines.append(
             f"<i>За 24ч: {l24.get('signals', 0)} сигн · {l24.get('trades', 0)} сделок · "
             f"закрыто {l24.get('closed', 0)} ({_both(l24.get('realized', 0.0), rate, True)})</i>"
         )
-    return "\n".join(lines), _kb(NAV_BACK)
+    kb = _page_kb("now", page, total, page_size) if total > page_size else _kb(NAV_BACK)
+    return "\n".join(lines), kb
 
 
 def live_view(engine, ctx: dict | None = None) -> tuple[str, dict]:
@@ -354,9 +365,10 @@ HELP = (
     "🎁 <b>GiftFlip — справка</b>\n"
     "Бот следит за подарками Portals и симулирует флипы. Реальных сделок нет.\n\n"
     "Команды: /menu /status /report /now /positions /top /collections /signals /stress /trades "
-    "/reality /live /errors /profile /guide /export /help\n\n"
+    "/reality /live /errors /chart /alerts /profile /guide /export /help\n\n"
     "<b>Владелец:</b> /users · /allow &lt;id&gt; · /deny &lt;id&gt; · /budget &lt;id&gt; &lt;GRAM&gt; · "
-    "/invite [дней] — код-приглашение (30 дн, без лимита людей) · /invites · /revoke &lt;CODE&gt;.\n"
+    "/invite [дней] — код-приглашение (30 дн, без лимита людей) · /invites · /revoke &lt;CODE&gt; · "
+    "/alerts [min GRAM] [пауза с] · /alerts stuck &lt;ч&gt; · /alerts dd &lt;%&gt; · /alerts on|off.\n"
     "Друг пишет боту <code>/start GF-XXXXXX</code> — доступ открыт.\n\n"
     "<i>Доступ: владелец + приглашённые. Прибыль в USD, GRAM — в скобках.</i>"
 )
@@ -402,7 +414,7 @@ def stress(engine) -> tuple[str, dict]:
         p50 = next((p["pnl"] for p in sc["by_capital"] if int(p["capital"]) == 50), None)
         p50s = f" · P50 {p50:+.2f}" if p50 is not None else ""
         lines.append(f"<b>{esc(sc['name'][:24])}</b> · EV <b>{_both(sc['avg_ev'], rate, True)}</b>{p50s}")
-    lines.append("<i>P50 — PnL портфеля 50 GRAM (GRAM). «Выше издержки» = реалистичный + fee 3% + вывод 0.6.</i>")
+    lines.append("<i>P50 — PnL портфеля 50 GRAM (GRAM). «Выше издержки» = реалистичный + fee 3% + вывод −0.6 GRAM.</i>")
     return "\n".join(lines), _kb(NAV_BACK)
 
 
@@ -492,7 +504,7 @@ def render(engine, key: str, ctx: dict | None = None) -> tuple[str, dict]:
     if key == "profile":
         return profile(engine, ctx)
     if key in ("now", "opportunities"):
-        return now_view(engine)
+        return now_view(engine, page)
     if key == "live":
         return live_view(engine, ctx)
     if key == "errors":

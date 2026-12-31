@@ -571,3 +571,43 @@ selectionChanged, safe-area, prefers-reduced-motion) → авто-тема из 
 hell) считаются на новых данных, финальный отчёт сохранится автоматически после 00:04. Тесты
 (`test_ui`, `test_profiles`, `test_hot_alerts`, `test_notify`, `test_resilience`, `verify_all`) —
 ALL PASS. GitHub обновлён.
+
+**01.01.2027 00:05 (итог теста с нуля):** чистый прогон 5000 ₽ завершён — 61 сигнал / 61 сделка
+(61/61 filled: до фикса конкуренции fast_fill был оптимистичен), 29 закрыто +46.33 GRAM, 32 открыто,
+портфель 86→113.06 GRAM (+31.47%), 0 ошибок, 1 warn; отчёт `data/report-20261231-210502.txt`.
+Далее — аудит слабых мест и запрос **«исправь всё по максимуму»**.
+
+**01.01.2027 ~01:20–02:00 (запрос: «исправь все помаксимуму»):**
+(1) **Paper-честность**: в `Config` добавлен `fast_fill_compete=0.12` — 12% сигналов, мгновенно
+подтверждённых в том же опросе, «перехватывает бот-конкурент» → `missed(reason='competition')`
+(детерминированно по `nft_id`), fill rate больше не 100%; тест `test_fast_fill` (+случай 5).
+(2) **Ротация `events`** в `Engine.__init__`: warn/error старше 14 дней удаляются, warn хранится не
+больше 1000 последних; `test_resilience` обновлён (+проверка ротации, свежие ts для миграции).
+(3) **Риск-лимиты `live.py`**: `_active_listings` хранит `collection`; `run()` читает из журнала
+активные позиции (`--max-positions` теперь общий лимит с учётом уже открытых), лимит на коллекцию
+`--max-per-collection` (дефолт 2), дневной лимит трат `--daily-budget` (дефолт = `--max-budget`,
+вычитаются покупки за 24 ч из журнала); `test_live` (+4 проверки лимитов, тест батча на отдельном
+журнале).
+(4) **`giftflip/settings.py`** (`data/settings.json`: hot_min_profit 2.0, hot_cooldown 30.0,
+stuck_hours 6.0, drawdown_pct 5.0, risk_alerts true) + **риск-алерты** `runner.risk_alerts_scan`
+(висящие дольше N ч позиции — один раз на сделку; просадка портфеля от пика с антиспамом 30 мин),
+фоновая нить читает настройки; команда владельца `/alerts` (просмотр; `/alerts 2.5 60`,
+`/alerts stuck 8`, `/alerts dd 3`, `/alerts on|off`); при первом запуске `settings.json` создаётся из
+CLI-флагов; тест `test_risk_alerts.py`.
+(5) **Ключ доступа веб-API**: `data/webapp_key.txt` (24 симв., авто-подхват в `webapp.main`),
+`/api/state` без ключа пускает только локальные запросы (`Host: 127.0.0.1/localhost/::1`), остальные
+— 403 без `?k=`; `tunnel.py` добавляет `?k=` к URL кнопки меню (в логе ключ есть — локальный файл,
+не публикуется), secret-scan паблишера проверяет и ключ; проверено: local 200, чужой Host без ключа
+403, с ключом 200; веб-апп 8787 и туннель перезапущены.
+(6) **`/now` пагинация** (10 на стр., `now:N`, кнопки «Назад/Ещё») и **`/chart`** — `giftflip/chart.py`
+(Pillow 12.2: PNG 900×300, фон `#0b0c0f`, сетка, линия `#5b8def`, точка `#3ddc97`, заголовок с
+портфелем и %), `TgBot.send_photo` (multipart `photo` → `sendPhoto`), кнопка «📉 График» в «📚 Ещё» и
+callback `chart`, команда `/chart`, `HELP` обновлён; тест `test_chart.py`.
+(7) **Супервизор**: `scripts/supervisor.ps1` + `scripts/start_supervisor.ps1` (каждые 30 с проверяет
+процесс `giftflip.runner`; если нет — запускает `start_night_run.ps1` на оставшиеся до `-Until`
+минуты; лог `data/supervisor.log`). Запущен `-Until 12:00` (pid 61152) → поднял paper-раннер
+(pid 20076, 623 мин, `data/giftflip_bot_day.db`, 86 GRAM, interval 4, webapp-port 0 — дашборд 8787
+отдельный); poll#0 52.3 с, ошибок 0.
+(8) Тесты: `test_fast_fill`, `test_live`, `test_engine_unit`, `test_filters`, `test_resilience`,
+`test_profiles`, `test_restart`, `test_calibrate`, `test_stress` (фикс текста «вывод −0.6 GRAM» в
+`ui.stress`), `test_notify`, `test_ui`, `test_hot_alerts`, `test_risk_alerts`, `test_chart` — ALL PASS.

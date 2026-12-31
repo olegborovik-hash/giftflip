@@ -40,7 +40,7 @@ log("=" * 90)
 for mod in ("giftflip.portals", "giftflip.portals_partner", "giftflip.scanner", "giftflip.planner",
             "giftflip.watch", "giftflip.engine", "giftflip.stress", "giftflip.reality", "giftflip.runner",
             "giftflip.live", "giftflip.ui", "giftflip.webapp", "giftflip.tunnel", "giftflip.bot",
-            "giftflip.profiles"):
+            "giftflip.profiles", "giftflip.settings", "giftflip.chart"):
     try:
         importlib.import_module(mod)
         check(f"import {mod}", True)
@@ -119,8 +119,10 @@ required = [
     "research/test_engine_unit.py", "research/test_stress.py", "research/test_profiles.py",
     "research/test_restart.py", "research/test_calibrate.py", "research/test_fast_fill.py",
     "research/test_filters.py", "research/test_resilience.py", "research/test_hot_alerts.py",
+    "research/test_risk_alerts.py", "research/test_chart.py", "research/test_live.py", "research/test_ui.py",
     "research/calibrate_lambda.py", "research/optimize_filters.py",
     "research/probe_partner_auth.py", "research/partner_check.py", "giftflip/profiles.py",
+    "giftflip/settings.py", "giftflip/chart.py", "scripts/supervisor.ps1", "scripts/start_supervisor.ps1",
     "scripts/monitor_loop.bat", "data/giftflip_bot.db", "data/giftflip_bot_v2.db",
     "data/report-20261230-111237.txt", "data/analysis_v2.txt", "data/bot_chats.json",
     ".secrets/giftflip_bot_token.txt",

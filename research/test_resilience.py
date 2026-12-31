@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import time
 import urllib.error
 from unittest import mock
 
@@ -105,17 +106,21 @@ try:
 except OSError:
     pass
 e = Engine(db2, Config(collections=1))
+now = time.time()
 e._con.execute("INSERT INTO events(ts,kind,text) VALUES(?,?,?)",
-               (1.0, "error", "PortalsError: 502 on /collections: x"))
-e._con.execute("INSERT INTO events(ts,kind,text) VALUES(?,?,?)", (2.0, "error", "RuntimeError: boom"))
+               (now - 3600, "error", "PortalsError: 502 on /collections: x"))
+e._con.execute("INSERT INTO events(ts,kind,text) VALUES(?,?,?)", (now - 3500, "error", "RuntimeError: boom"))
+e._con.execute("INSERT INTO events(ts,kind,text) VALUES(?,?,?)",
+               (now - 20 * 86400, "warn", "very old warn"))
 e._con.commit()
 e._con.close()
 e2 = Engine(db2, Config(collections=1))
 rows = [(r[0], r[1]) for r in e2._con.execute("SELECT kind, text FROM events ORDER BY ts")]
+assert len(rows) == 2, rows  # 20-day-old event rotated out on init
 assert rows[0][0] == "warn" and "reclassified" in rows[0][1], rows
 assert rows[1][0] == "error", rows
 assert e2._con.execute("SELECT COUNT(*) FROM events WHERE kind='error'").fetchone()[0] == 1
-print("migration ok: upstream PortalsError -> warn, real error kept")
+print("migration ok: upstream PortalsError -> warn, real error kept, old events rotated")
 e2._con.close()
 os.remove(db2)
 print("RESILIENCE TESTS OK")

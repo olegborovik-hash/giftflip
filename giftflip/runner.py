@@ -25,7 +25,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import ui
+from . import settings, ui
 from .engine import Config, Engine
 from .profiles import Profiles
 from .webapp import start_webapp
@@ -44,7 +44,7 @@ VIEW_CMDS = {
 }
 CALLBACK_KEYS = {
     "menu", "status", "report", "now", "positions", "top", "collections", "signals",
-    "stress", "closed", "reality", "live", "errors", "profile", "guide", "help", "refresh", "more",
+    "stress", "closed", "reality", "live", "errors", "profile", "guide", "help", "refresh", "more", "chart",
 }
 
 
@@ -115,6 +115,32 @@ class TgBot:
         with urllib.request.urlopen(req, timeout=40) as r:
             r.read()
 
+    def send_photo(self, chat_id: int, content: bytes, caption: str | None = None,
+                   filename: str = "chart.png") -> None:
+        boundary = "----giftflip" + uuid.uuid4().hex
+        parts: list[bytes] = []
+
+        def field(name: str, value: str) -> None:
+            parts.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
+            )
+
+        field("chat_id", str(chat_id))
+        if caption:
+            field("caption", caption[:900])
+            field("parse_mode", "HTML")
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="{filename}"\r\n'
+            f"Content-Type: image/png\r\n\r\n".encode("utf-8") + content + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        req = urllib.request.Request(
+            f"{self.base}/sendPhoto", data=b"".join(parts),
+            headers={"content-type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(req, timeout=40) as r:
+            r.read()
+
     def updates(self, offset: int, timeout: int = 20):
         try:
             data = self.call("getUpdates", http_timeout=timeout + 15, offset=offset, timeout=timeout)
@@ -160,6 +186,8 @@ def register_commands(bot: TgBot) -> None:
         {"command": "now", "description": "Лучшие возможности сейчас"},
         {"command": "live", "description": "Готовность live-пилота (Partner API)"},
         {"command": "errors", "description": "Ошибки и сводка за 24 часа"},
+        {"command": "chart", "description": "График кривой капитала"},
+        {"command": "alerts", "description": "Настройки алертов (сигналы, висящие, просадка)"},
         {"command": "profile", "description": "Профиль и доступ"},
         {"command": "guide", "description": "Как читать бота — простое объяснение"},
         {"command": "users", "description": "Профили пользователей (владелец)"},
@@ -180,6 +208,21 @@ def set_webapp_menu_button(bot: TgBot, url: str) -> None:
         print("webapp menu button set:", url, flush=True)
     except Exception as exc:  # noqa: BLE001
         print("setChatMenuButton failed:", exc, flush=True)
+
+
+def send_chart(bot: TgBot, engine: Engine, chat_id: int) -> None:
+    from .chart import equity_png
+
+    png = equity_png(engine)
+    if not png:
+        bot.send(chat_id, "📉 Для графика пока мало данных — нужен хотя бы один опрос.")
+        return
+    s = engine.stats()
+    rate = s.get("gram_usd")
+    caption = f"📉 <b>GiftFlip · equity</b> · {s['trades']} сделок"
+    if rate:
+        caption += f" · закрытые {ui._both(s['realized_sum'], rate, True)}"
+    bot.send_photo(chat_id, png, caption=caption)
 
 
 def build_trades_csv(engine: Engine) -> tuple[bytes, int]:
@@ -304,6 +347,67 @@ def hot_alerts_scan(bot: TgBot, engine: Engine, chats: set[int], state: dict, *,
     return sent
 
 
+def risk_alerts_scan(bot: TgBot, engine: Engine, chats: set[int], state: dict, *,
+                     stuck_hours: float = 6.0, drawdown_pct: float = 5.0,
+                     dd_cooldown: float = 1800.0, now: float | None = None) -> int:
+    """Push risk alerts: open positions stuck longer than stuck_hours, portfolio drawdown from its peak.
+
+    state: {"stuck_sent": set[int], "dd_last_ts": float}. Returns the number of messages sent.
+    """
+    if not chats:
+        return 0
+    now = now if now is not None else time.time()
+    sent_ids = state.setdefault("stuck_sent", set())
+    lines: list[str] = []
+    with engine._lock:
+        opened = [dict(r) for r in engine._con.execute(
+            "SELECT id, collection, model, backdrop, entry, exit_ask, mark, opened_ts, expected_net "
+            "FROM trades WHERE status='open' ORDER BY opened_ts")]
+        eq_peaks = {r["capital"]: r["peak"] for r in engine._con.execute(
+            "SELECT capital, MAX(equity) peak FROM equity GROUP BY capital")}
+    rate = engine.rates().get("gram_usd")
+    stuck = [t for t in opened if t["opened_ts"] and now - t["opened_ts"] >= stuck_hours * 3600
+             and t["id"] not in sent_ids]
+    if stuck:
+        stuck.sort(key=lambda t: t["opened_ts"])
+        lines.append(f"⏳ <b>Висят дольше {stuck_hours:g} ч</b>: {len(stuck)}")
+        for t in stuck[:5]:
+            mark = t["mark"] if t["mark"] is not None else t["entry"]
+            hrs = (now - t["opened_ts"]) / 3600.0
+            usd = f" · ≈ ${(mark - t['entry']) * rate:+.2f}" if rate else ""
+            lines.append(
+                f"• #{t['id']} {ui.esc(t['collection'][:16])} {ui.esc(t['model'][:10])}/{ui.esc(t['backdrop'][:8])} · "
+                f"{hrs:.1f} ч · вход {t['entry']:.2f} · mark {mark:.2f} · цель {t['exit_ask']:.2f}{usd}"
+            )
+        if len(stuck) > 5:
+            lines.append(f"… и ещё {len(stuck) - 5}")
+        for t in stuck:
+            sent_ids.add(t["id"])
+    dd = None
+    if drawdown_pct > 0:
+        with engine._lock:
+            for cap, peak in eq_peaks.items():
+                if not peak or peak <= 0:
+                    continue
+                ps = engine.portfolio_state(cap, now)
+                pct = (peak - ps["equity"]) / peak * 100.0
+                if pct >= drawdown_pct and (dd is None or pct > dd["pct"]):
+                    dd = {"capital": cap, "peak": peak, "equity": ps["equity"], "pct": pct}
+    if dd and now - state.get("dd_last_ts", 0.0) >= dd_cooldown:
+        usd_s = f" (${dd['equity'] * rate:.2f})" if rate else ""
+        lines.append(f"📉 <b>Просадка портфеля {dd['capital']:g} GRAM</b>: −{dd['pct']:.1f}% "
+                     f"(пик {dd['peak']:.2f} → {dd['equity']:.2f} GRAM{usd_s})")
+        state["dd_last_ts"] = now
+    if not lines:
+        return 0
+    text = "⚠️ <b>Риск-алерт</b> <i>paper-симуляция</i>\n\n" + "\n".join(lines) + "\n\n<i>Пороги: /alerts</i>"
+    sent = 0
+    for cid in list(chats):
+        bot.send(cid, text, reply_markup=ui._kb(ui.NOTIFY_KB))
+        sent += 1
+    return sent
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="giftflip.runner")
     parser.add_argument("--minutes", type=float, default=110.0)
@@ -396,20 +500,33 @@ def main(argv: list[str] | None = None) -> int:
     }
     print(f"runner started: {args.minutes} min, interval {args.interval}s, collections {args.collections}", flush=True)
 
+    if not settings.FILE.exists():
+        settings.save({"hot_min_profit": args.hot_min_profit, "hot_cooldown": args.hot_cooldown})
     with engine._lock:
         last_signal_id = engine._con.execute("SELECT COALESCE(MAX(id),0) FROM signals").fetchone()[0]
     hot_state = {"last_signal_id": last_signal_id, "last_sent": 0.0}
-    if args.hot_alerts and chats:
-        def _hot_loop():
+    alert_state: dict = {"stuck_sent": set(), "dd_last_ts": 0.0}
+    if chats:
+        def _bg_loop():
+            tick = 0
+            st = settings.load()
             while time.time() < deadline:
                 try:
-                    hot_alerts_scan(bot, engine, chats, hot_state, min_profit=args.hot_min_profit,
-                                    cooldown=args.hot_cooldown)
+                    if tick and tick % 10 == 0:
+                        st = settings.load()
+                    if args.hot_alerts:
+                        hot_alerts_scan(bot, engine, chats, hot_state, min_profit=float(st["hot_min_profit"]),
+                                        cooldown=float(st["hot_cooldown"]))
+                    if st.get("risk_alerts", True):
+                        risk_alerts_scan(bot, engine, chats, alert_state,
+                                         stuck_hours=float(st["stuck_hours"]),
+                                         drawdown_pct=float(st["drawdown_pct"]))
                 except Exception as exc:  # noqa: BLE001
-                    print("hot alert failed:", exc, flush=True)
+                    print("bg alert failed:", exc, flush=True)
+                tick += 1
                 time.sleep(1.5)
 
-        threading.Thread(target=_hot_loop, name="hot-alerts", daemon=True).start()
+        threading.Thread(target=_bg_loop, name="hot-alerts", daemon=True).start()
 
     while time.time() < deadline:
         ups = bot.updates(offset, timeout=20)
@@ -445,6 +562,12 @@ def main(argv: list[str] | None = None) -> int:
                     bot.post("answerCallbackQuery", {"callback_query_id": cqid, **extra})
                 except Exception:  # noqa: BLE001
                     pass
+                if data == "chart":
+                    try:
+                        send_chart(bot, engine, chat_id)
+                    except Exception as exc:  # noqa: BLE001
+                        bot.send(chat_id, f"⚠️ ошибка графика: {exc}", parse_mode=None)
+                    continue
                 if not mid:
                     continue
                 key = data if data.split(":", 1)[0] in CALLBACK_KEYS else "menu"
@@ -614,6 +737,59 @@ def main(argv: list[str] | None = None) -> int:
                     export_chat(bot, engine, chat_id)
                 except Exception as exc:  # noqa: BLE001
                     bot.send(chat_id, f"⚠️ ошибка экспорта: {exc}", parse_mode=None)
+                continue
+            if cmd == "/chart":
+                try:
+                    try:
+                        bot.post("sendChatAction", {"chat_id": chat_id, "action": "upload_photo"})
+                    except Exception:  # noqa: BLE001
+                        pass
+                    send_chart(bot, engine, chat_id)
+                except Exception as exc:  # noqa: BLE001
+                    bot.send(chat_id, f"⚠️ ошибка графика: {exc}", parse_mode=None)
+                continue
+            if cmd == "/alerts":
+                cur = settings.load()
+                parts = text.split()
+                if len(parts) == 1:
+                    bot.send(
+                        chat_id,
+                        "🔔 <b>Алерты</b>\n"
+                        f"• Горячие сигналы: от {float(cur['hot_min_profit']):g} GRAM, пауза {float(cur['hot_cooldown']):g} с\n"
+                        f"• Висящие позиции: {float(cur['stuck_hours']):g} ч\n"
+                        f"• Просадка: {float(cur['drawdown_pct']):g}%\n"
+                        f"• Риск-алерты: {'вкл' if cur['risk_alerts'] else 'выкл'}\n\n"
+                        "<i>Изменить: /alerts 2.5 60 · /alerts stuck 8 · /alerts dd 3 · /alerts on|off</i>",
+                    )
+                    continue
+                if prof.get("role") != "owner":
+                    bot.send(chat_id, "⛔ Настройки — только для владельца.")
+                    continue
+                p1 = parts[1].lower()
+                try:
+                    if p1 in ("on", "off"):
+                        settings.save({"risk_alerts": p1 == "on"})
+                        bot.send(chat_id, f"🔔 Риск-алерты: {'вкл' if p1 == 'on' else 'выкл'}")
+                    elif p1 == "stuck" and len(parts) >= 3:
+                        v = float(parts[2].replace(",", "."))
+                        settings.save({"stuck_hours": v})
+                        bot.send(chat_id, f"⏳ Висящие позиции: порог {v:g} ч")
+                    elif p1 == "dd" and len(parts) >= 3:
+                        v = float(parts[2].replace(",", "."))
+                        settings.save({"drawdown_pct": v})
+                        bot.send(chat_id, f"📉 Просадка: порог {v:g}%")
+                    elif len(parts) >= 2:
+                        vals: dict = {"hot_min_profit": float(parts[1].replace(",", "."))}
+                        if len(parts) >= 3:
+                            vals["hot_cooldown"] = float(parts[2].replace(",", "."))
+                        s2 = settings.save(vals)
+                        bot.send(chat_id, f"🚨 Горячие сигналы: ≥ {float(s2['hot_min_profit']):g} GRAM, "
+                                          f"пауза {float(s2['hot_cooldown']):g} с")
+                    else:
+                        bot.send(chat_id, "Формат: /alerts [min GRAM] [cooldown s] · /alerts stuck &lt;ч&gt; · "
+                                          "/alerts dd &lt;%&gt; · /alerts on|off")
+                except ValueError:
+                    bot.send(chat_id, "⚠️ Некорректное число.")
                 continue
             key = VIEW_CMDS.get(cmd.lstrip("/")) if cmd.startswith("/") else None
             try:

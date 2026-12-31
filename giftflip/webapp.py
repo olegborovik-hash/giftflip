@@ -258,6 +258,15 @@ class _Handler(BaseHTTPRequestHandler):
     def _json(self, obj, code: int = 200) -> None:
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
+    def _local_request(self) -> bool:
+        """True when the request comes directly from this machine (Host: 127.0.0.1/localhost/::1)."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host.startswith("["):
+            host = host[1:].split("]", 1)[0]
+        else:
+            host = host.split(":", 1)[0]
+        return host in ("127.0.0.1", "localhost", "::1")
+
     def do_GET(self) -> None:  # noqa: N802
         p = urlparse(self.path)
         if p.path in ("/", "/index.html"):
@@ -269,7 +278,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             return
         if p.path == "/api/state":
-            if self.access_key:
+            if self.access_key and not self._local_request():
                 k = (parse_qs(p.query).get("k") or [""])[0]
                 if k != self.access_key:
                     self._json({"error": "forbidden"}, 403)
@@ -295,6 +304,19 @@ def start_webapp(db_path: str | Path, port: int = 8787, host: str = "127.0.0.1",
     return srv
 
 
+KEY_FILE = HERE.parent / "data" / "webapp_key.txt"
+
+
+def load_access_key(path: str | Path | None = None) -> str | None:
+    """Access key for non-local /api/state requests (data/webapp_key.txt, one line)."""
+    p = Path(path) if path else KEY_FILE
+    try:
+        key = p.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return key or None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="giftflip.webapp")
     ap.add_argument("--db", default=str(HERE.parent / "data" / "giftflip_bot.db"))
@@ -302,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--key", default=None)
     args = ap.parse_args(argv)
-    start_webapp(args.db, port=args.port, host=args.host, access_key=args.key)
+    start_webapp(args.db, port=args.port, host=args.host, access_key=args.key or load_access_key())
     print(f"GiftFlip webapp: http://{args.host}:{args.port}/  (db: {args.db})")
     try:
         while True:

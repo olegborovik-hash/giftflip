@@ -64,11 +64,11 @@ class FakeClient:
         return {"id": nft_id, "status": "listed", "price": str(st), "collection_id": C1}
 
 
-def make_engine(db, book, fast_fill=True):
+def make_engine(db, book, fast_fill=True, compete=0.0):
     cfg = Config(collections=1, interval=1.0, min_profit=0.30, min_sales_24h=100, min_turnover=0.05,
                  capitals=(50.0,), metrics_every=1000, pairs_sample=1, pairs_pool=1, pair_ttl=1e9,
                  max_gap_ratio=1.5, max_exit_to_vwap=1.5, fee=0.02,
-                 fast_fill=fast_fill, fast_fill_max=3)
+                 fast_fill=fast_fill, fast_fill_max=3, fast_fill_compete=compete)
     fake = FakeClient(book)
     e = Engine(db, cfg, client=fake)
     return e, fake
@@ -128,7 +128,17 @@ assert s["status"] == "pending"
 print("fast_fill off ok: signal pending")
 e._con.close()
 
-for n in ("fill", "price_up", "gone", "off"):
+# 5. competition: with fast_fill_compete=1.0 the lot is always snatched -> missed(competition)
+db = fresh_db("compete")
+e, fake = make_engine(db, book, fast_fill=True, compete=1.0)
+e.poll_once()
+assert e._con.execute("SELECT COUNT(*) FROM trades").fetchone()[0] == 0
+s = dict(e._con.execute("SELECT * FROM signals").fetchone())
+assert s["status"] == "missed" and s["reason"] == "competition", s
+print("competition ok: missed(competition), no trade")
+e._con.close()
+
+for n in ("fill", "price_up", "gone", "off", "compete"):
     try:
         os.remove(f"data/_fast_fill_{n}.db")
     except OSError:

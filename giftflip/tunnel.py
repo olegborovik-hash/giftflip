@@ -14,13 +14,26 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TOKEN_FILE = ROOT / ".secrets" / "giftflip_bot_token.txt"
 CHATS_FILE = ROOT / "data" / "bot_chats.json"
+KEY_FILE = ROOT / "data" / "webapp_key.txt"
 URL_RE = re.compile(r"https://[A-Za-z0-9.\-]+\.(?:serveousercontent\.com|lhr\.life|pinggy\.link|trycloudflare\.com)")
+
+
+def _with_key(url: str) -> str:
+    """Append the webapp access key (?k=...) to the public URL so the mini-app API works through the tunnel."""
+    try:
+        key = KEY_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        key = ""
+    if not key:
+        return url
+    return url + ("&" if "?" in url else "?") + "k=" + urllib.parse.quote(key)
 
 
 def _token() -> str:
@@ -86,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             if m and m.group(0) != current:
                 current = m.group(0)
                 try:
-                    set_menu_button(current)
+                    set_menu_button(_with_key(current))
                 except Exception as exc:  # noqa: BLE001
                     print("button update failed:", exc, flush=True)
         p.wait()

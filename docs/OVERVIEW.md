@@ -158,9 +158,9 @@ API платный, Fragment без API. Курс 31.12: ~$0.68–0.70/GRAM, ~57
 
 - Параллельные запросы (коллекции, книги пар, метрики) + потокобезопасный throttle **1 req/s**
   (при 0.55 с Portals отвечал 429-штормом: 12 поисков 42.9 с vs 15.5 с при 1.0).
-- Тайминги из лога (`poll#N fetch/pair/fast/ids/tgt`): холодный poll#0 ~62 с; прогрев 4 окон
+- Тайминги из лога (`poll#N fetch/pair/fast/ids/tgt`): холодный poll#0 52–62 с; прогрев 4 окон
   кэша пар 36–40 с; тёплый опрос ~16–30 с (fetch 12–22 с = 12 поисков, ids ~0.5–11 с, fast 0–4 с,
-  tgt ~7 с раз в 5 опросов) + пауза 6 с → цикл **~20–35 с** (было 60–90+ с).
+  tgt ~7 с раз в 5 опросов) + пауза 4 с → цикл **~20–35 с** (было 60–90+ с).
 - Кэш книг пар 900 с; порядок пула детерминированный (по ключу пары), чтобы окно ротации не «плавало».
 - Уведомления о сделках — батчами, троттлинг 120 с; typing-индикатор; ответы бота — мгновенные.
 
@@ -174,6 +174,9 @@ API платный, Fragment без API. Курс 31.12: ~$0.68–0.70/GRAM, ~57
 - **офферы** `--offers FILE` (постановка параллельно; 0.01 GRAM сбор, средства замораживаются);
 - **step-down продажа** `--manage`: 30/90/180 мин без продажи → цена −5/−10/−15% одним `list`-запросом;
 - throttling под тариф (`--rps 1` free / `5` / `20` платные), журнал `data/live_journal.jsonl`;
+- **риск-лимиты по журналу**: `--max-positions` считает уже открытые позиции из журнала, лимит на
+  коллекцию `--max-per-collection` (по умолчанию 2), дневной лимит трат `--daily-budget` (0 = как
+  `--max-budget`); сделки за 24 ч из журнала вычитаются из бюджета;
 - **dry-run по умолчанию**; `--live --confirm` + ключ.
 
 **Порядок запуска:**
@@ -211,10 +214,17 @@ API платный, Fragment без API. Курс 31.12: ~$0.68–0.70/GRAM, ~57
 
 **Telegram-бот `@giftflip_monitor_bot`:** reply-клавиатура внизу (🔥 Сейчас · 📊 Статус · 📈 Отчёт ·
 🧾 Сделки · 🚀 Live · 👤 Профиль · 📖 Гайд · 🏠 Меню), `/start` — приветствие; команды: `/menu /status
-/report /now /positions /top /collections /signals /stress /trades /reality /live /errors /profile
-/guide /export /help`. Прибыль в USD (+GRAM в скобках), уведомления батчами с USD и компактной
+/report /now /positions /top /collections /signals /stress /trades /reality /live /errors /chart /alerts
+/profile /guide /export /help`. Прибыль в USD (+GRAM в скобках), уведомления батчами с USD и компактной
 клавиатурой (🔥 Сейчас · 📊 Статус · 📖 Гайд · 🏠 Меню). Списки `/positions`, `/signals`, `/trades`
-листаются по 15 (кнопки «◀ Назад» / «Ещё ▶», callback `closed:N` и т.п.).
+листаются по 15, `/now` — по 10 (кнопки «◀ Назад» / «Ещё ▶», callback `closed:N`, `now:N` и т.п.).
+**📉 График** (`/chart` и кнопка в «📚 Ещё») — PNG кривой капитала портфеля (Pillow, тёмный стиль
+дашборда: фон `#0b0c0f`, линия `#5b8def`, последняя точка `#3ddc97`), отправляется через `sendPhoto`.
+**⚠️ Риск-алерты** (фоновая нить, настройки в `data/settings.json`): «⏳ висят дольше N ч» по открытым
+позициям (по умолчанию 6 ч, однажды на сделку) и «📉 просадка портфеля ≥ X% от пика» (по умолчанию 5%,
+антиспам 30 мин). Управление владельцу: `/alerts` — показать, `/alerts 2.5 60` — порог горячих
+сигналов/пауза, `/alerts stuck 8`, `/alerts dd 3`, `/alerts on|off`. Порог горячих сигналов и пауза
+теперь читаются из `settings.json` (CLI только задаёт значения при первом запуске).
 **Простое меню:** главный экран — 8 кнопок (🔥 Сейчас · 📊 Статус · 📈 Отчёт · 🧾 Сделки · 🚀 Live ·
 👤 Профиль · 📖 Гайд · 📚 Ещё), остальные разделы (позиции, топ, коллекции, сигналы, стресс,
 реальность, ошибки) — в «📚 Ещё».
@@ -222,6 +232,15 @@ API платный, Fragment без API. Курс 31.12: ~$0.68–0.70/GRAM, ~57
 возможности с ожидаемой прибылью ≥ **2 GRAM** (порог `--hot-min-profit`, антиспам `--hot-cooldown`
 30 с; `--no-hot-alerts` отключает) — не дожидаясь дайджеста; в сообщении вход→цель, +GRAM/$, дисконт,
 статус «paper-вход открыт / лот в листинге» и кнопки «🔥 Сейчас / Статус / Гайд / Меню».
+
+**Доступ к дашборду/мини-аппу:** при заданном ключе (`data/webapp_key.txt`, авто-подхват в
+`webapp.main`) `/api/state` с чужим `Host` требует `?k=<ключ>` (иначе 403); локальные запросы с
+`Host: 127.0.0.1/localhost` пускаются без ключа. Туннель (`giftflip/tunnel.py`) сам добавляет `?k=`
+к публичному URL кнопки меню; `index.html` передаёт `k` из `location.search` в `fetch('api/state')`.
+Ключ не публикуется (secret-scan в `publish_github.py` проверяет и его).
+**Супервизор:** `scripts/start_supervisor.ps1 -Until 12:00` запускает detached `scripts/supervisor.ps1`:
+каждые 30 с проверяет наличие процесса `giftflip.runner`; если упал — перезапускает
+`start_night_run.ps1` на оставшиеся до `Until` минуты (лог `data/supervisor.log`).
 
 **Дашборд/мини-апп (`127.0.0.1:8787`, ночной отчёт — `:8788`):** минималистичный дизайн v4 —
 графитовый фон `#0b0c0f`, один синий акцент `#5b8def` (светлая тема `#f6f7f9`/`#2f6fed`), тонкие
@@ -240,15 +259,19 @@ equity с точкой и сеткой, счётчик «обновлено N с
 - `giftflip/engine.py` — ядро (сигналы, fast_fill, paper-сделки, λ, портфели, opportunities, last24h);
 - `giftflip/portals.py` — публичный клиент (throttle 1 req/s, потокобезопасный);
 - `giftflip/live.py`, `portals_partner.py` — Partner API исполнитель (dry-run) + клиент;
-- `giftflip/profiles.py` — профили/доступ; `giftflip/runner.py` — бот+профили+уведомления;
+- `giftflip/profiles.py` — профили/доступ; `giftflip/runner.py` — бот+профили+уведомления+риск-алерты;
+- `giftflip/settings.py` — `data/settings.json` (пороги горячих/риск-алертов);
+- `giftflip/chart.py` — PNG кривой капитала для `/chart`;
 - `giftflip/ui.py` — экраны бота; `giftflip/webapp.py` + `webapp/index.html` — дашборд/мини-апп;
 - `giftflip/stress.py`, `giftflip/reality.py`, `giftflip/tunnel.py` — стресс, реальность, туннель;
 - `research/` — `calibrate_lambda.py`, `optimize_filters.py`, `partner_check.py`,
   `probe_partner_auth.py`, `verify_all.py`, `publish_github.py`, тесты `test_*.py`;
-- `scripts/` — `start_night_run.ps1` (минуты, БД, лог, интервал, notify, min-profit), туннели;
+- `scripts/` — `start_night_run.ps1` (минуты, БД, лог, интервал, notify, min-profit), `supervisor.ps1` +
+  `start_supervisor.ps1` (авто-рестарт раннера до `-Until`), туннели;
 - `data/` — `giftflip_bot.db` (v1), `giftflip_bot_v2.db`, `giftflip_bot_night.db` (ночь),
-  `giftflip_bot_day.db` (текущая), `profiles.db`, `owner.json`, `bot_chats.json`, `live_journal.jsonl`
-  (при live), отчёты `report-*.txt|json`, логи `night_run.log`/`day_run.log`;
+  `giftflip_bot_day.db` (текущая), `profiles.db`, `owner.json`, `bot_chats.json`, `settings.json`,
+  `webapp_key.txt` (ключ доступа к API через туннель, не публикуется), `live_journal.jsonl`
+  (при live), отчёты `report-*.txt|json`, логи `night_run.log`/`day_run.log`/`supervisor.log`;
 - `docs/` — этот файл, `ARCHITECTURE.md`, `API_REFERENCE.md`, `RESEARCH_NOTES.md`,
   `DIALOGUE_LOG.md`, `BACKLOG.md`, `VERIFICATION.md`, `results/` (night_*, v1/v2), `verification/`.
 
@@ -270,7 +293,9 @@ python research\test_stress.py           rem сценарий fees (fee 3% + в�
 python research\test_profiles.py         rem owner-only доступ, allow/deny/budget
 python research\test_notify.py           rem уведомления: батч/троттлинг/инкремент
 python research\test_hot_alerts.py       rem горячие сигналы: порог, cooldown, без потерь
-python research\test_resilience.py       rem ретраи 5xx, warn/error, миграция старых ошибок
+python research\test_risk_alerts.py      rem висящие позиции, просадка, settings.json
+python research\test_chart.py            rem /chart PNG, пагинация /now, кнопка «График»
+python research\test_resilience.py       rem ретраи 5xx, warn/error, миграция старых ошибок, ротация events
 python -m giftflip.stress --db data\giftflip_bot_night.db
 python -m giftflip.reality --db data\giftflip_bot_night.db
 python research\publish_github.py        rem публикация (с ретраями сети)
@@ -298,6 +323,14 @@ JS дашборда проверяется `node --check` (извлечение 
   пуш ≥2 GRAM); простое меню 8 кнопок + «📚 Ещё»; интервал 6→4 с, параллельный fast-confirm;
   исследование `entry/vwap` (не улучшает min_profit=1.0); гайдлайны Mini Apps (tg-тема, haptic,
   safe-area, reduced-motion).
+- **01.01.2027 («исправь всё по максимуму»):** paper-честность — `fast_fill_compete=0.12` (12%
+  сигналов теряются «боту-конкуренту» → `missed(competition)`, fill rate больше не 100%); ротация
+  `events` (warn/error старше 14 дн удаляются, warn ≤ 1000); риск-лимиты `live.py` (открытые позиции из
+  журнала, `--max-per-collection 2`, `--daily-budget`); `settings.py` + риск-алерты (висящие/просадка)
+  + `/alerts`; ключ доступа веб-API (`data/webapp_key.txt`, localhost без ключа, туннель добавляет `?k=`);
+  пагинация `/now` (10 на стр.); `/chart` PNG + кнопка «📉 График» + `sendPhoto`; супервизор раннера
+  (`scripts/supervisor.ps1`, до 12:00) и перезапуск paper-раннера на `giftflip_bot_day.db` (86 GRAM);
+  тесты `test_risk_alerts`, `test_chart`, обновлены `test_live`, `test_fast_fill`, `test_resilience`.
 
 ---
 
@@ -307,8 +340,8 @@ JS дашборда проверяется `node --check` (извлечение 
 - Стресс на реалистичных допущениях до фильтра был отрицательным; после `min_profit=1.0` +
   `hazard_mult=1.6` — положительный на двух выборках, но остаётся риск исполнения (конкуренция,
   слиппедж, продажи не по цели) и отбора на конечной выборке.
-- Публичный API Portals ограничен ~1–2 req/s; периодически бывают 502/503 (журналируются как
-  «ошибки движка»/warn, бот восстанавливается сам).
+- Публичный API Portals ограничен ~1–2 req/s; периодически бывают 502/503 (журналируются как warn,
+  бот восстанавливается сам; настоящие ошибки движка — `kind='error'`).
 - 50 GRAM хватает на ~5 позиций → прибыль в лучшем случае единицы долларов в день.
 - GRAM волатилен: прибыль в USD зависит от курса (считаем по текущему курсу Portals).
 
@@ -317,7 +350,10 @@ JS дашборда проверяется `node --check` (извлечение 
 - **Live-пилот 50 GRAM** — после получения Partner API ключа, активации write (24 ч) и явного «поехали».
 - Бэклог: 13 (мониторинг рынка/новых API), 14 (исследование стратегий: миспрайсинг, офферы,
   кросс-маркет), 15 (двухфазная модель выхода fast-snipe + slow tail).
-- Идеи: алерты в боте по «Сейчас» при появлении сигнала ≥ порога, авто-отчёт по дням.
+- Остаётся на потом (не сделано в этой итерации): отдельные портфели/движки для приглашённых
+  пользователей (сейчас у всех общий paper-портфель и статистика), личный Partner API ключ на
+  пользователя, авто-офферы как стратегия в боте, второй источник цен (fallback при сбое Portals),
+  авто-отчёт по дням.
 
 ## 15. FAQ
 

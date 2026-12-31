@@ -91,6 +91,7 @@ class Config:
     interval: float = 4.0
     fast_fill: bool = True  # immediate re-check of top fresh signals within the same poll
     fast_fill_max: int = 3
+    fast_fill_compete: float = 0.12  # share of fast-filled signals lost to a rival bot between check and buy
     min_profit: float = 1.0  # quality filter: expected net >= 1.0 GRAM (research/optimize_filters.py)
     min_sales_24h: int = 150
     min_turnover: float = 0.10
@@ -129,6 +130,13 @@ class Engine:
         self._con.execute(
             "UPDATE events SET kind='warn', text='upstream(reclassified): ' || text "
             "WHERE kind='error' AND text LIKE 'PortalsError:%'"
+        )
+        # housekeeping: rotate old diagnostics (keep 14 days; keep at most 1000 warns)
+        cutoff = time.time() - 14 * 86400
+        self._con.execute("DELETE FROM events WHERE kind IN ('warn','error') AND ts < ?", (cutoff,))
+        self._con.execute(
+            "DELETE FROM events WHERE kind='warn' AND rowid NOT IN ("
+            " SELECT rowid FROM events WHERE kind='warn' ORDER BY ts DESC LIMIT 1000)"
         )
         self._con.commit()
         self._stop = threading.Event()
@@ -575,6 +583,15 @@ class Engine:
                             "UPDATE signals SET entry=?, expected_net=?, discount_pct=? WHERE id=?",
                             (cur, exp_new, (1 - cur / (sig["exit_ask"] + 0.01)) * 100, sid),
                         )
+                    # realistic competition: a rival bot may snatch the lot between our check and
+                    # our buy; deterministic per nft_id so results are reproducible
+                    if cfg.fast_fill_compete > 0 and random.Random(
+                            f"compete:{sig['nft_id']}").random() < cfg.fast_fill_compete:
+                        self._con.execute(
+                            "UPDATE signals SET status='missed', resolved_ts=?, reason='competition' WHERE id=?",
+                            (now, sid),
+                        )
+                        continue
                     self._open_trade(s2, now)
                     self._con.execute("UPDATE signals SET status='filled', resolved_ts=? WHERE id=?", (now, sid))
 
