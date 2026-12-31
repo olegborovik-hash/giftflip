@@ -6,8 +6,8 @@ param(
     [string]$Log = "data\night_run.log",
     [string]$Capitals = "50",
     [int]$WebappPort = 8787,
-    [int]$Interval = 15,
-    [int]$NotifyInterval = 300
+    [int]$Interval = 10,
+    [int]$NotifyInterval = 120
 )
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root

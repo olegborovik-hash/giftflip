@@ -226,21 +226,25 @@ def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, 
         return
     if now - state["last_sent"] < state["interval"]:
         return
-    lines = ["🔔 <b>Новые paper-сделки</b>"]
+    rate = engine.rates().get("gram_usd")
+    lines = ["🔔 <b>Новые paper-сделки</b> · <i>симуляция</i>"]
     if state["pending_trades"]:
         lines.append(f"🟢 Входов: <b>{len(state['pending_trades'])}</b>")
         for t in state["pending_trades"][-6:]:
+            usd = f" · ≈ +${t['expected_net'] * rate:.2f}" if rate else ""
             lines.append(
                 f"• {ui.esc(t['collection'][:18])} {ui.esc(t['model'][:12])}/{ui.esc(t['backdrop'][:10])} · "
-                f"{t['entry']:.2f}→{t['exit_ask']:.2f} · <b>{t['expected_net']:+.2f}</b>"
+                f"{t['entry']:.2f}→{t['exit_ask']:.2f} · <b>{t['expected_net']:+.2f}</b> GRAM{usd}"
             )
         if len(state["pending_trades"]) > 6:
             lines.append(f"… и ещё {len(state['pending_trades']) - 6}")
     if state["pending_closed"]:
         ssum = sum(c["pnl"] or 0 for c in state["pending_closed"])
-        lines.append(f"✅ Закрыто: <b>{len(state['pending_closed'])}</b> · сумма <b>{ssum:+.2f} GRAM</b>")
+        usd = f" (${ssum * rate:+.2f})" if rate else ""
+        lines.append(f"✅ Закрыто: <b>{len(state['pending_closed'])}</b> · сумма <b>{ssum:+.2f} GRAM</b>{usd}")
         for c in state["pending_closed"][-6:]:
-            lines.append(f"• #{c['id']} {ui.esc(c['collection'][:18])} · <b>{c['pnl']:+.2f}</b>")
+            cusd = f" (${c['pnl'] * rate:+.2f})" if (rate and c.get("pnl") is not None) else ""
+            lines.append(f"• #{c['id']} {ui.esc(c['collection'][:18])} · <b>{c['pnl']:+.2f}</b>{cusd}")
     text = "\n".join(lines)
     for cid in chats:
         bot.send(cid, text, reply_markup=ui._kb(ui.NAV))
@@ -252,7 +256,7 @@ def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="giftflip.runner")
     parser.add_argument("--minutes", type=float, default=110.0)
-    parser.add_argument("--interval", type=float, default=15.0)
+    parser.add_argument("--interval", type=float, default=10.0)
     parser.add_argument("--collections", type=int, default=12)
     parser.add_argument("--min-profit", type=float, default=1.0)
     parser.add_argument("--min-sales", type=int, default=150)
@@ -271,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--webapp-port", type=int, default=8787, help="local dashboard port (0 = off)")
     parser.add_argument("--webapp-key", default="", help="optional access key for /api/state (?k=...)")
     parser.add_argument("--webapp-public-url", default="", help="HTTPS URL for the Telegram Mini App menu button")
-    parser.add_argument("--notify-interval", type=float, default=300.0, help="min seconds between trade notifications")
+    parser.add_argument("--notify-interval", type=float, default=120.0, help="min seconds between trade notifications")
     parser.add_argument("--owner-id", type=int, default=0,
                         help="Telegram id of the owner (default: env GIFTFLIP_OWNER_ID / data/owner.json / bot_chats.json)")
     parser.add_argument("--profiles-db", default="", help="path to profiles SQLite (default: data/profiles.db)")
@@ -488,6 +492,10 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             key = VIEW_CMDS.get(cmd.lstrip("/")) if cmd.startswith("/") else None
             try:
+                try:
+                    bot.post("sendChatAction", {"chat_id": chat_id, "action": "typing"})
+                except Exception:  # noqa: BLE001
+                    pass
                 if key is None:
                     key = "help"
                 view_text, kb = ui.render(engine, key, ctx)

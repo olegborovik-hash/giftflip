@@ -78,7 +78,8 @@ try:
     print("\nGET / ->", r.status, len(html), "html, has GiftFlip:", "GiftFlip Monitor" in html)
     for marker in ("data-sort", "f-trades", "f-sigs", "sortState", "sortRows", "moneyHTML",
                    "setInterval(tick, 10000)", "sec-closed", "RATE", "sec-now", "sec-live",
-                   "opportunities", "IntersectionObserver", "target_fate", "f-closed"):
+                   "opportunities", "IntersectionObserver", "target_fate", "f-closed",
+                   "themeBtn", "data-theme"):
         assert marker in html, marker
     print("dashboard sort/filter/auto-refresh/USD/closed/now/live markers ok")
     with urllib.request.urlopen("http://127.0.0.1:8799/api/state", timeout=10) as r:

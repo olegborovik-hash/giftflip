@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_DOWN
 from pathlib import Path
 
@@ -258,6 +259,7 @@ def run(
         if pr.get("id"):
             by_id[pr["id"]] = pr
     totals = {k: resp.get(k) for k in ("total_purchased", "total_failed", "total_spent") if isinstance(resp, dict)}
+    bought: list[tuple[dict, dict]] = []
     for rec in selected:
         ev = rec.pop("_ev")
         pr = by_id.get(ev["nft_id"], {})
@@ -269,15 +271,25 @@ def run(
             results.append(rec)
             continue
         rec["result"] = "bought"
-        if do_list:
+        results.append(rec)  # placeholder: final result is set after listing
+        bought.append((rec, ev))
+    if do_list and bought:
+        # list bought lots in parallel; the partner client throttles starts by min_interval (1/rps)
+        def _list_one(pair):
+            rec, ev = pair
             try:
                 partner.list_nft(ev["nft_id"], price=_fmt_money(ev["exit_ask"]))
-                rec["result"] = "bought_listed"
-                rec["list_price"] = _fmt_money(ev["exit_ask"])
+                return rec, "bought_listed", _fmt_money(ev["exit_ask"])
             except PartnerError as exc:
-                rec["result"] = f"bought_list_error: {exc}"
+                return rec, f"bought_list_error: {exc}", None
+
+        with ThreadPoolExecutor(max_workers=min(5, len(bought)), thread_name_prefix="gf-list") as ex:
+            for rec, result, list_price in ex.map(_list_one, bought):
+                rec["result"] = result
+                if list_price:
+                    rec["list_price"] = list_price
+    for rec, _ev in bought:
         _journal(journal_path, rec)
-        results.append(rec)
     return results
 
 
@@ -303,24 +315,31 @@ def run_offers(
         raise RuntimeError("live mode requires partner token (PORTALS_PARTNER_TOKEN / .secrets file)")
     if live and partner is None:
         partner = _partner(token, None, rps)
-    out: list[dict] = []
-    for o in offers[:max_offers]:
+    targets = offers[:max_offers]
+
+    def _place(o):
         rec = {
             "kind": "offer", "nft_id": o["nft_id"], "collection": o.get("collection", "?"),
             "offer_price": _fmt_money(_d(o["offer_price"])), "mode": "live" if live else "dry_run",
         }
         if not live:
             rec["result"] = "offer_planned"
-            _journal(journal_path, rec)
-            out.append(rec)
-            continue
+            return rec
         try:
             partner.create_offer(o["nft_id"], _fmt_money(_d(o["offer_price"])), int(o.get("expiration_days") or 1))
             rec["result"] = "offer_placed"
         except PartnerError as exc:
             rec["result"] = f"offer_error: {exc}"
+        return rec
+
+    if not live:
+        out = [_place(o) for o in targets]
+    else:
+        # starts are staggered by the partner client throttle (1/rps free; parallel on 5/20 rps plans)
+        with ThreadPoolExecutor(max_workers=min(5, max(1, len(targets))), thread_name_prefix="gf-offer") as ex:
+            out = list(ex.map(_place, targets))
+    for rec in out:
         _journal(journal_path, rec)
-        out.append(rec)
     return out
 
 

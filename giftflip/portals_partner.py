@@ -9,6 +9,7 @@ Write access must be enabled in the mini app (takes 24h to activate).
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -33,13 +34,16 @@ class PortalsPartner:
         # Partner API plans: free 1 req/s, paid 5 or 20 req/s. Default = free plan (1 req/s).
         self.min_interval = max(0.0, float(min_interval))
         self._last_call = 0.0
+        self._lock = threading.Lock()
 
     def _throttle(self) -> None:
-        if self.min_interval > 0:
-            left = self.min_interval - (time.monotonic() - self._last_call)
-            if left > 0:
-                time.sleep(left)
-        self._last_call = time.monotonic()
+        # thread-safe: calls are started at least min_interval apart (safe to list/offer in parallel)
+        with self._lock:
+            if self.min_interval > 0:
+                left = self.min_interval - (time.monotonic() - self._last_call)
+                if left > 0:
+                    time.sleep(left)
+            self._last_call = time.monotonic()
 
     def _req(self, method: str, path: str, body: dict | None = None, params: dict | None = None) -> dict | None:
         self._throttle()

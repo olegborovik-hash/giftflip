@@ -111,7 +111,7 @@ class FakeOfferPartner:
 
 fp = FakeOfferPartner()
 r = run_offers(offers, live=True, confirm=True, partner=fp, journal_path=JOURNAL)
-assert fp.calls == [("a", "8.50", 1), ("b", "10.00", 2)], fp.calls
+assert sorted(fp.calls) == sorted([("a", "8.50", 1), ("b", "10.00", 2)]), fp.calls
 assert [x["result"] for x in r] == ["offer_placed", "offer_placed"]
 try:
     run_offers(offers, live=True, confirm=False, token="x")

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+from concurrent.futures import ThreadPoolExecutor
 import random
 import sqlite3
 import statistics
@@ -87,7 +88,7 @@ def _iso_ts(value) -> float | None:
 @dataclass
 class Config:
     collections: int = 12
-    interval: float = 15.0
+    interval: float = 10.0
     fast_fill: bool = True  # immediate re-check of top fresh signals within the same poll
     fast_fill_max: int = 3
     min_profit: float = 1.0  # quality filter: expected net >= 1.0 GRAM (research/optimize_filters.py)
@@ -294,14 +295,22 @@ class Engine:
         current_items: dict[str, dict] = {}
         current_pairs: dict[tuple[str, str, str], list[dict]] = {}
 
-        for col in selected:
-            cid = col["id"]
+        # parallel collection fetch: starts are staggered by the client throttle (0.55 s per path),
+        # responses are awaited concurrently -> a 12-collection poll takes ~2x less time
+        def _fetch_col(col: dict):
             try:
-                resp = self.client.nfts_search(cid, limit=50, offset=0, sort="price_asc")
+                return col, self.client.nfts_search(col["id"], limit=50, offset=0, sort="price_asc"), None
             except Exception as exc:  # noqa: BLE001
-                self._event("warn", f"search {col.get('name')} failed: {exc}")
+                return col, None, exc
+
+        with ThreadPoolExecutor(max_workers=max(1, min(6, len(selected))), thread_name_prefix="gf-search") as ex:
+            fetched = list(ex.map(_fetch_col, selected))
+        for col, resp, err in fetched:
+            cid = col["id"]
+            if err is not None:
+                self._event("warn", f"search {col.get('name')} failed: {err}")
                 continue
-            items = [x for x in resp.get("results", []) if x.get("status") in (None, "listed")]
+            items = [x for x in (resp or {}).get("results", []) if x.get("status") in (None, "listed")]
             floor = float(col.get("floor_price") or 0)
             for it in items:
                 try:
@@ -393,6 +402,7 @@ class Engine:
                 if key[0] not in col_by_id:
                     continue
                 by_col_pairs.setdefault(key[0], []).append((min(float(x["price"]) for x in lots), key))
+            to_fetch: list[tuple[str, str, str]] = []
             for cid, lst in by_col_pairs.items():
                 lst.sort()
                 pool: list[tuple[str, str, str]] = []
@@ -409,18 +419,28 @@ class Engine:
                 for key in picked:
                     cached = self._pair_cache.get(key)
                     if cached and now - cached[0] < cfg.pair_ttl:
-                        book = cached[1]
+                        if cached[1]:
+                            enriched_pairs[key] = cached[1]
                     else:
-                        _, model, backdrop = key
-                        try:
-                            resp = self.client.pair_listings(cid, model, backdrop, limit=10)
-                            book = [x for x in resp.get("results", []) if x.get("status") in (None, "listed")]
-                            self._pair_cache[key] = (now, book)
-                        except Exception as exc:  # noqa: BLE001
-                            self._event("warn", f"pair book {model}/{backdrop} failed: {exc}")
-                            book = []
-                    if book:
-                        enriched_pairs[key] = book
+                        to_fetch.append(key)
+            if to_fetch:
+                def _fetch_pair(key):
+                    _, model, backdrop = key
+                    try:
+                        resp = self.client.pair_listings(key[0], model, backdrop, limit=10)
+                        book = [x for x in resp.get("results", []) if x.get("status") in (None, "listed")]
+                        return key, book, None
+                    except Exception as exc:  # noqa: BLE001
+                        return key, [], exc
+
+                with ThreadPoolExecutor(max_workers=min(6, len(to_fetch)), thread_name_prefix="gf-pair") as ex:
+                    for key, book, err in ex.map(_fetch_pair, to_fetch):
+                        if err is not None:
+                            self._event("warn", f"pair book {key[1]}/{key[2]} failed: {err}")
+                            continue
+                        self._pair_cache[key] = (now, book)
+                        if book:
+                            enriched_pairs[key] = book
 
         # pair-gap candidates among current pair books (existing mispricing)
         for key, lots in enriched_pairs.items():
