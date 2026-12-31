@@ -18,8 +18,12 @@ function Log([string]$m) {
     Add-Content -Path $supLog -Value $line -Encoding UTF8
 }
 $now = Get-Date
-$target = [datetime]::ParseExact(((Get-Date).ToString("yyyy-MM-dd") + " " + $Until), "yyyy-MM-dd HH:mm", $null)
-if ($target -le $now) { $target = $target.AddDays(1) }
+if ($Until -match '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$') {
+    $target = [datetime]::ParseExact($Until, "yyyy-MM-dd HH:mm", $null)
+} else {
+    $target = [datetime]::ParseExact(((Get-Date).ToString("yyyy-MM-dd") + " " + $Until), "yyyy-MM-dd HH:mm", $null)
+    if ($target -le $now) { $target = $target.AddDays(1) }
+}
 Log ("supervisor started: until " + $target.ToString("yyyy-MM-dd HH:mm") + " db=" + $Db + " caps=" + $Capitals + " interval=" + $Interval)
 while ($true) {
     $now = Get-Date

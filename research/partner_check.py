@@ -52,7 +52,7 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001
         print("public config failed:", exc)
 
-    p = PortalsPartner(tok)
+    p = PortalsPartner(tok, min_interval=2.0)  # free plan is strict 1 req/s: 2 s avoids boundary 429
     checks = [
         ("wallet", lambda: p.wallet()),
         ("owned_nfts", lambda: p.owned_nfts(limit=50, offset=0)),
@@ -60,7 +60,15 @@ def main() -> int:
     ]
     for name, fn in checks:
         try:
-            data = fn()
+            try:
+                data = fn()
+            except PartnerError as exc:
+                if exc.status != 429:
+                    raise
+                import time
+
+                time.sleep(2.5)
+                data = fn()
             if name == "placed_offers":
                 print("placed_offers: %d" % len(data.get("offers") or []))
             elif name == "owned_nfts":

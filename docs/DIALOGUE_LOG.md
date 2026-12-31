@@ -611,3 +611,18 @@ callback `chart`, команда `/chart`, `HELP` обновлён; тест `te
 (8) Тесты: `test_fast_fill`, `test_live`, `test_engine_unit`, `test_filters`, `test_resilience`,
 `test_profiles`, `test_restart`, `test_calibrate`, `test_stress` (фикс текста «вывод −0.6 GRAM» в
 `ui.stress`), `test_notify`, `test_ui`, `test_hot_alerts`, `test_risk_alerts`, `test_chart` — ALL PASS.
+GitHub-коммит 95bff516fc (113 файлов).
+
+**01.01.2027 ~02:45–03:00 (ключ Partner API + финальный чистый ночной прогон):**
+(1) Пользователь положил ключ Partner API в `.secrets/portals_partner_token.txt`; `partner_check.py`
+поправлен (free-план строгий 1 req/s: интервал 2 с + повтор при 429) — read-only OK: ключ найден
+(len 51, не печатается), курс 1 GRAM = $0.689694 = 57.86 ₽, баланс **67.67 GRAM** (≈$46.67),
+frozen 0, owned 0, офферов 0. Write-доступ на момент проверки не подтверждён (GET его не показывает);
+пользователь сообщил, что write разблокируется **02.01 ~01:54**. (2) `scripts/supervisor.ps1`
+научился принимать `-Until "yyyy-MM-dd HH:mm"` (абсолютная дата-время); в `start_supervisor.ps1`
+аргумент `-Until` теперь в кавычках (пробел в дате ломал запуск). (3) Старый раннер (pid 20076,
+смешанная БД) и супервизор 61152 остановлены; `data/giftflip_bot_day.db` снесена; запущен
+финальный чистый paper-прогон с 5000 ₽: супервизор pid **52008** (`-Until "2027-01-02 10:00"`),
+раннер pid **14524** (`minutes=1870`, `data/giftflip_bot_day.db`, капитал 86 GRAM, interval 4,
+`--webapp-port 0`); веб-дашборд 8787 (pid 53336), 8788 (pid 47436) и туннель watchdog (pid 39428)
+работают. В 01:54 02.01 — проверить ключ/начать live-пилот только после явного «поехали».

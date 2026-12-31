@@ -18,7 +18,7 @@ $scriptPath = Join-Path $PSScriptRoot "supervisor.ps1"
 $argList = @(
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$scriptPath`"",
     "-Db", $Db, "-Log", $Log, "-Capitals", $Capitals, "-WebappPort", "$WebappPort",
-    "-Until", $Until, "-CheckSec", "$CheckSec", "-Interval", "$Interval"
+    "-Until", "`"$Until`"", "-CheckSec", "$CheckSec", "-Interval", "$Interval"
 )
 $p = Start-Process -FilePath "powershell.exe" -ArgumentList $argList -WorkingDirectory $root `
     -RedirectStandardOutput $out -RedirectStandardError $err -WindowStyle Hidden -PassThru
