@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .portals import PortalsPublic, parse_pair, parse_symbol
+from .portals import PortalsError, PortalsPublic, parse_pair, parse_symbol
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -231,15 +231,23 @@ class Engine:
     def stop(self) -> None:
         self._stop.set()
 
+    def _record_poll_failure(self, exc: Exception) -> None:
+        """Classifies a failed poll: upstream Portals/network failures -> warn (not an engine bug),
+        anything unexpected (DB, logic) -> error."""
+        self.last_error = f"{type(exc).__name__}: {exc}"
+        with self._lock:
+            if isinstance(exc, PortalsError):
+                self._event("warn", f"poll skipped (upstream): {str(exc)[:200]}")
+            else:
+                self._event("error", self.last_error)
+            self._con.commit()
+
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
                 self.poll_once()
             except Exception as exc:  # noqa: BLE001
-                self.last_error = f"{type(exc).__name__}: {exc}"
-                with self._lock:
-                    self._event("error", self.last_error)
-                    self._con.commit()
+                self._record_poll_failure(exc)
             self._stop.wait(self.cfg.interval)
 
     # --- polling ----------------------------------------------------------

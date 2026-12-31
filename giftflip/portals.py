@@ -80,11 +80,18 @@ class PortalsPublic:
                     time.sleep(min(wait if wait > 0 else 2.0 * (attempt + 1), 15.0))
                     last_err = PortalsError(f"429 on {path}", 429)
                     continue
+                if exc.code in (500, 502, 503, 504):
+                    # transient Cloudflare/Portals 5xx: back off and retry (fewer engine errors)
+                    last_err = PortalsError(f"{exc.code} on {path}: {body}", exc.code)
+                    time.sleep(min(1.5 * (attempt + 1), 8.0))
+                    continue
                 raise PortalsError(f"{exc.code} on {path}: {body}", exc.code) from exc
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 last_err = exc
                 time.sleep(1.5 * (attempt + 1))
-        raise PortalsError(f"request failed after retries: {path}: {last_err}")
+        raise PortalsError(
+            f"request failed after retries: {path}: {last_err}", getattr(last_err, "status", None)
+        )
 
     # --- read endpoints ---------------------------------------------------
     def collections(self, limit: int = 100, offset: int = 0) -> list[dict]:
