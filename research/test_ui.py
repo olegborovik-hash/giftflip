@@ -28,6 +28,8 @@ ptxt, pkb = ui.render(e, "profile", {"profile": prof, "profiles": users})
 assert "Профиль" in ptxt and "owner" in ptxt and "8399162674" in ptxt and "pending" in ptxt
 assert "$" in ptxt and len(ptxt) <= 4096, len(ptxt)
 print("profile view ok (owner + users + USD), len", len(ptxt))
+real_txt, _ = ui.render(e, "reality")
+assert "Цель F2" in real_txt and len(real_txt) <= 4096, len(real_txt)
 st_txt, _ = ui.render(e, "stress")
 assert "Выше издержки" in st_txt and "$" in st_txt and len(st_txt) <= 4096, len(st_txt)
 print("stress view: fees scenario + USD present, len", len(st_txt))
@@ -71,7 +73,7 @@ try:
     print("\nGET / ->", r.status, len(html), "html, has GiftFlip:", "GiftFlip Monitor" in html)
     for marker in ("data-sort", "f-trades", "f-sigs", "sortState", "sortRows", "moneyHTML",
                    "setInterval(tick, 10000)", "sec-closed", "RATE", "sec-now", "sec-live",
-                   "opportunities", "IntersectionObserver"):
+                   "opportunities", "IntersectionObserver", "target_fate"):
         assert marker in html, marker
     print("dashboard sort/filter/auto-refresh/USD/closed/now/live markers ok")
     with urllib.request.urlopen("http://127.0.0.1:8799/api/state", timeout=10) as r:

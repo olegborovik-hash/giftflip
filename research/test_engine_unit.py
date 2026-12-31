@@ -75,6 +75,7 @@ e.poll_once()
 sigs = [dict(r) for r in e._con.execute("SELECT * FROM signals")]
 assert len(sigs) == 1 and sigs[0]["nft_id"] == "L1" and sigs[0]["source"] == "pair_gap"
 assert sigs[0]["status"] == "pending" and abs(sigs[0]["expected_net"] - 1.7502) < 0.005
+assert sigs[0]["target_nft_id"] == "L2", sigs[0]["target_nft_id"]  # F2 target lot recorded
 print("poll1 ok:", sigs[0]["nft_id"], sigs[0]["source"], "exp", round(sigs[0]["expected_net"], 2))
 time.sleep(1.1)  # resolver takes pending signals older than 1 second
 
@@ -84,6 +85,8 @@ e.poll_once()
 tr = [dict(r) for r in e._con.execute("SELECT * FROM trades")]
 assert len(tr) == 1 and tr[0]["nft_id"] == "L1" and abs(tr[0]["entry"] - 10.0) < 1e-9
 assert abs(tr[0]["exit_ask"] - 11.99) < 1e-9
+assert tr[0]["target_nft_id"] == "L2", tr[0]["target_nft_id"]
+assert e._con.execute("SELECT COUNT(*) FROM target_lots").fetchone()[0] == 1  # F2 lot tracked
 sigs = [dict(r) for r in e._con.execute("SELECT * FROM signals ORDER BY id")]
 by = {}
 for s in sigs:

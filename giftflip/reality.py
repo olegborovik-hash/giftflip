@@ -32,6 +32,10 @@ def collect(db_path: str | Path) -> dict:
             for r in con.execute("SELECT nft_id, first_seen_ts, last_seen_ts, gone_ts, last_status, price FROM lots")
         }
         cols = {r["id"]: dict(r) for r in con.execute("SELECT * FROM collections")}
+        try:
+            target_lots = {r["nft_id"]: dict(r) for r in con.execute("SELECT * FROM target_lots")}
+        except sqlite3.OperationalError:
+            target_lots = {}
     finally:
         con.close()
 
@@ -63,6 +67,25 @@ def collect(db_path: str | Path) -> dict:
     for h in (1, 6, 24):
         hit, n, share = share_gone_within(h)
         empirical[f"{h}h"] = {"gone": hit, "eligible": n, "share": share}
+
+    # --- 1b. fate of the target F2 lot (exit_ask lot) ----------------------
+    target_trades = [t for t in trades if t.get("target_nft_id")]
+    tf_gone = 0
+    tf_statuses: Counter = Counter()
+    tf_delays: list[float] = []
+    for t in target_trades:
+        tl = target_lots.get(t["target_nft_id"])
+        if tl and tl.get("gone_ts"):
+            tf_gone += 1
+            tf_statuses[tl.get("last_status") or "?"] += 1
+            tf_delays.append(max(0.0, (tl["gone_ts"] - t["opened_ts"]) / 3600.0))
+    target_fate = {
+        "n": len(target_trades),
+        "gone": tf_gone,
+        "share": (tf_gone / len(target_trades)) if target_trades else None,
+        "statuses": dict(tf_statuses),
+        "median_delay_h": round(statistics.median(tf_delays), 2) if tf_delays else None,
+    }
 
     def med(key: str):
         vals = [t[key] for t in trades if t.get(key) is not None]
@@ -115,6 +138,7 @@ def collect(db_path: str | Path) -> dict:
             "p75_delay_h": round(sorted(gone_delays)[int(len(gone_delays) * 0.75)], 2) if gone_delays else None,
         },
         "model_vs_empirical": {"empirical": empirical, "model_median": model},
+        "target_fate": target_fate,
         "open_marks": {
             "marked_down": len(marked_down), "in_minus": len(in_minus), "count": len(open_trades),
             "median_mark_ratio": round(statistics.median(ratios), 3) if ratios else None,
@@ -163,6 +187,15 @@ def format_reality(r: dict) -> str:
         f"выше 1.2×VWAP у {r['exit_vs_vwap']['above_vwap_12']}",
         f"Закрытые: медиана exit_price/exit_ask = {r['closed_slippage']['median_exit_to_target']}",
     ]
+    tf = r.get("target_fate") or {}
+    if tf.get("n"):
+        ts_share = f"{tf['share']*100:.1f}%" if tf.get("share") is not None else "—"
+        lines.append(
+            f"Цель F2 (target-лот, против которого продаём): n={tf['n']}, исчезло {tf['gone']} ({ts_share}); "
+            f"статусы: {tf['statuses']}; медиана {tf.get('median_delay_h')} ч"
+        )
+    else:
+        lines.append("Цель F2 (target-лот): пока нет данных — появится на новых сделках (target_nft_id)")
     return "\n".join(lines)
 
 

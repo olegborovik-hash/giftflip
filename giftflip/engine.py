@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS signals (
   ts REAL, collection_id TEXT, collection TEXT, model TEXT, backdrop TEXT, nft_id TEXT,
   entry REAL, exit_ask REAL, expected_net REAL, discount_pct REAL,
   pair_depth INTEGER, turnover REAL, sales_24h INTEGER, source TEXT,
-  status TEXT DEFAULT 'pending', resolved_ts REAL, reason TEXT
+  status TEXT DEFAULT 'pending', resolved_ts REAL, reason TEXT, target_nft_id TEXT
 );
 CREATE TABLE IF NOT EXISTS trades (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,13 +53,16 @@ CREATE TABLE IF NOT EXISTS trades (
   entry REAL, exit_ask REAL, expected_net REAL, fee REAL,
   opened_ts REAL, scheduled_exit_ts REAL, exit_ts REAL, exit_price REAL, pnl REAL,
   status TEXT DEFAULT 'open', mark REAL, mark_ts REAL, lam REAL,
-  prob_1h REAL, prob_6h REAL, prob_24h REAL, prob_72h REAL
+  prob_1h REAL, prob_6h REAL, prob_24h REAL, prob_72h REAL, target_nft_id TEXT
 );
 CREATE TABLE IF NOT EXISTS equity (
   ts REAL, capital REAL, cash REAL, positions_value REAL, equity REAL, open_positions INTEGER
 );
 CREATE TABLE IF NOT EXISTS events (
   ts REAL, kind TEXT, text TEXT
+);
+CREATE TABLE IF NOT EXISTS target_lots (
+  nft_id TEXT PRIMARY KEY, first_seen_ts REAL, last_seen_ts REAL, gone_ts REAL, last_status TEXT, price REAL
 );
 CREATE INDEX IF NOT EXISTS idx_lots_seen ON lots(last_seen_ts);
 CREATE INDEX IF NOT EXISTS idx_trades_status ON trades(status);
@@ -114,6 +117,10 @@ class Engine:
         cols = {r["name"] for r in self._con.execute("PRAGMA table_info(collections)")}
         if "vwap_24h" not in cols:
             self._con.execute("ALTER TABLE collections ADD COLUMN vwap_24h REAL")
+        for table in ("signals", "trades"):
+            tcols = {r["name"] for r in self._con.execute(f"PRAGMA table_info({table})")}
+            if "target_nft_id" not in tcols:
+                self._con.execute(f"ALTER TABLE {table} ADD COLUMN target_nft_id TEXT")
         self._con.commit()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -370,6 +377,7 @@ class Engine:
                 "expected_net": expected, "discount_pct": (1 - price / prev_floor) * 100,
                 "pair_depth": len(current_pairs.get(key, [])), "turnover": turnover,
                 "sales_24h": int(col.get("sales_24h_count") or 0), "source": "below_prev_floor",
+                "target_nft_id": None,
             }
             new_signals.append(sig)
 
@@ -448,6 +456,7 @@ class Engine:
                 "expected_net": expected, "discount_pct": (1 - f1 / f2) * 100,
                 "pair_depth": len(lots), "turnover": turnover,
                 "sales_24h": int(col.get("sales_24h_count") or 0), "source": "pair_gap",
+                "target_nft_id": lots[1].get("id"),  # F2 lot we plan to sell against
             })
 
         seen_new: set[str] = set()
@@ -457,10 +466,11 @@ class Engine:
             seen_new.add(sig["nft_id"])
             self._con.execute(
                 "INSERT INTO signals(ts,collection_id,collection,model,backdrop,nft_id,entry,exit_ask,"
-                "expected_net,discount_pct,pair_depth,turnover,sales_24h,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "expected_net,discount_pct,pair_depth,turnover,sales_24h,source,target_nft_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sig["ts"], sig["collection_id"], sig["collection"], sig["model"], sig["backdrop"], sig["nft_id"],
                  sig["entry"], sig["exit_ask"], sig["expected_net"], sig["discount_pct"], sig["pair_depth"],
-                 sig["turnover"], sig["sales_24h"], sig["source"]),
+                 sig["turnover"], sig["sales_24h"], sig["source"], sig.get("target_nft_id")),
             )
         self.last_new_signals = new_signals
 
@@ -557,6 +567,9 @@ class Engine:
                         (now, float(r.get("price") or 0), nid),
                     )
 
+        # 6b. track fate of F2 target lots (the ask we plan to sell against)
+        self._track_target_lots(now)
+
         # 7. manage open paper trades: exit simulation + mark to market
         self._manage_trades(now, enriched_pairs)
 
@@ -567,6 +580,49 @@ class Engine:
         self.last_poll_ts = now
         self._set_meta("last_poll_ts", repr(now))
         self._con.commit()
+
+    def _track_target_lots(self, now: float) -> None:
+        """Tracks the fate of target F2 lots (nft_id we plan to sell against) for open trades."""
+        tids = [
+            r["target_nft_id"] for r in self._con.execute(
+                "SELECT DISTINCT target_nft_id FROM trades WHERE target_nft_id IS NOT NULL AND status='open'"
+            )
+        ]
+        if not tids:
+            return
+        for tid in tids:
+            row = self._con.execute("SELECT gone_ts, last_status FROM target_lots WHERE nft_id=?", (tid,)).fetchone()
+            if row is None:
+                self._con.execute(
+                    "INSERT INTO target_lots(nft_id, first_seen_ts, last_seen_ts) VALUES(?,?,?)", (tid, now, now)
+                )
+            elif row["gone_ts"] is None and row["last_status"] is None:
+                self._con.execute("UPDATE target_lots SET last_seen_ts=? WHERE nft_id=?", (now, tid))
+        active = [
+            r["nft_id"] for r in self._con.execute("SELECT nft_id FROM target_lots WHERE gone_ts IS NULL")
+        ]
+        for i in range(0, len(active), 50):
+            batch = active[i:i + 50]
+            found: dict[str, dict] = {}
+            try:
+                data = self.client.search_by_ids(batch, limit=len(batch))
+                for r in data.get("results", []):
+                    found[r.get("id")] = r
+            except Exception as exc:  # noqa: BLE001
+                self._event("warn", f"target ids check failed: {exc}")
+                continue
+            for tid in batch:
+                r = found.get(tid)
+                if r is None or r.get("status") not in (None, "listed"):
+                    self._con.execute(
+                        "UPDATE target_lots SET gone_ts=?, last_status=? WHERE nft_id=? AND gone_ts IS NULL",
+                        (now, str((r or {}).get("status") or "missing"), tid),
+                    )
+                else:
+                    self._con.execute(
+                        "UPDATE target_lots SET last_seen_ts=?, price=?, last_status='listed' WHERE nft_id=?",
+                        (now, float(r.get("price") or 0), tid),
+                    )
 
     # --- helpers ----------------------------------------------------------
     def _signal_exists(self, nft_id: str, entry: float) -> bool:
@@ -608,12 +664,13 @@ class Engine:
         probs = [1 - math.exp(-lam * h) for h in (1, 6, 24, 72)]
         self._con.execute(
             "INSERT INTO trades(signal_id,collection_id,collection,model,backdrop,nft_id,entry,exit_ask,"
-            "expected_net,fee,opened_ts,scheduled_exit_ts,status,mark,mark_ts,lam,prob_1h,prob_6h,prob_24h,prob_72h) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "expected_net,fee,opened_ts,scheduled_exit_ts,status,mark,mark_ts,lam,prob_1h,prob_6h,prob_24h,"
+            "prob_72h,target_nft_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 sig["id"], sig["collection_id"], sig["collection"], sig["model"], sig["backdrop"], sig["nft_id"],
                 sig["entry"], sig["exit_ask"], sig["expected_net"], self.cfg.fee, now, now + delay_h * 3600,
                 "open", sig["entry"], now, lam, probs[0], probs[1], probs[2], probs[3],
+                sig.get("target_nft_id"),
             ),
         )
 

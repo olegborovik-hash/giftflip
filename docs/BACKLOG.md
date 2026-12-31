@@ -62,8 +62,13 @@
 - [ ] 15. **Двухфазная модель выхода (reality v4).** Одна экспонента не описывает форму:
   быстрый «снайп» в 1ч (38.5% unlisted) + медленный хвост (до 6ч ещё 12.8%) → mixture/Weibull
   или эмпирическая survival-кривая по лотам; сравнить EV/сделки и hold-время на ночной БД.
-- [ ] 12. **Reality-check v3 (цель F2).** Сохранять id/цену целевого лота пары и проверять его
-  судьбу (unlisted/withdrawn), долю «цель исчезла» — сравнить с допущением «продадим по цели».
+- [x] 12. **Reality-check v3 (цель F2)** (сделано 31.12 13:50). В `signals`/`trades` добавлен
+  `target_nft_id` (F2-лот пары, против которого продаём; ALTER-миграция старых БД), таблица
+  `target_lots` и `Engine._track_target_lots()` (`search_by_ids` по открытым сделкам, статусы
+  unlisted/withdrawn/…); `reality.collect()` → `target_fate` (n, gone, share, statuses, median
+  delay), вывод в `format_reality`, `/reality` и дашборде («пока нет данных» на старых БД, данные
+  копятся с новых сделок). Тесты: `test_engine_unit` (`target_nft_id == L2`, `target_lots=1`),
+  `test_ui` (секция «Цель F2»).
 - [ ] 13. **Исследование (каждый ночной запуск).** Новости/изменения рынка (Portals/MRKT/
   Fragment/GetGems/Tonnel, комиссии, новые коллекции/площадки) → 3–5 строк в RESEARCH_NOTES;
   проверить, не появились ли новые API для мониторинга.

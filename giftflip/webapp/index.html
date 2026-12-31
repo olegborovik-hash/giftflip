@@ -455,6 +455,10 @@ function render(st) {
       const ms = m == null ? '—' : Math.round(m * 100) + '%';
       return h + 'ч: факт ' + es + ' / модель ' + ms;
     }).join(' · ');
+    const tf = rl.target_fate || {};
+    const tfHtml = tf.n
+      ? `<div class="hint" style="margin-top:8px">🎯 Цель F2 (target-лот, против которого продаём): n=${tf.n}, исчезло ${tf.gone} (${((tf.share || 0) * 100).toFixed(1)}%) · ${esc(JSON.stringify(tf.statuses))} · медиана ${tf.median_delay_h ?? '—'} ч</div>`
+      : '<div class="hint" style="margin-top:8px">🎯 Цель F2 (target-лот): пока нет данных — появится на новых сделках</div>';
     $('#reality').innerHTML = `
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
         <div class="kpi"><div class="lbl">Лоты-сигналы исчезли</div>
@@ -471,7 +475,7 @@ function render(st) {
         <div class="kpi"><div class="lbl">Цель vs VWAP24</div>
           <div class="val">${ev.median_ratio ?? '—'}</div>
           <div class="hint">выше VWAP ${ev.above_vwap}/${ev.n} · &gt;1.2× ${ev.above_vwap_12}</div></div>
-      </div>`;
+      </div>${tfHtml}`;
   } else {
     $('#reality').innerHTML = '<span class="mut">нет данных</span>';
   }

@@ -375,6 +375,15 @@ def reality(engine) -> tuple[str, dict]:
         f"выше 1.2×VWAP {ev['above_vwap_12']}",
         f"Закрытые: exit/target медиана {r['closed_slippage']['median_exit_to_target']}",
     ]
+    tf = r.get("target_fate") or {}
+    if tf.get("n"):
+        sh = f"{tf['share']*100:.1f}%" if tf.get("share") is not None else "—"
+        lines.append(
+            f"Цель F2 (target-лот): n={tf['n']} · исчезло {tf['gone']} ({sh}) · {esc(str(tf['statuses']))} · "
+            f"медиана {tf.get('median_delay_h')}ч"
+        )
+    else:
+        lines.append("Цель F2 (target-лот): пока нет данных — появится на новых сделках")
     return "\n".join(lines), _kb(NAV_BACK)
 
 
