@@ -44,6 +44,12 @@ assert "Как читать GiftFlip" in guide_txt and "realized" in guide_txt a
 assert len(guide_txt) <= 4096, len(guide_txt)
 assert "keyboard" in ui.REPLY_KEYBOARD and ui.REPLY_MAP.get("🔥 сейчас") == "now"
 assert ui.REPLY_MAP.get("📖 гайд") == "guide" and "Portals" in ui.WELCOME
+c1_txt, c1_kb = ui.render(e, "closed")
+assert any("closed:2" in b["callback_data"] for row in c1_kb["inline_keyboard"] for b in row), "no next-page button"
+for paged in ("closed:2", "signals:2", "positions:2"):
+    t2, kb2 = ui.render(e, paged)
+    assert 0 < len(t2) <= 4096 and "inline_keyboard" in kb2, (paged, len(t2))
+print("paged views ok: closed:2 / signals:2 / positions:2")
 print("views now/live/errors/guide ok: lens", len(now_txt), len(live_txt), len(err_txt), len(guide_txt))
 assert e.stats().get("last24h") and "realized" in e.stats()["last24h"]
 

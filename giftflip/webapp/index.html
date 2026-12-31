@@ -7,176 +7,210 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root{
-    --bg:#0a0d14; --card:#121826; --card2:#161d2e; --line:#1f2839; --line-soft:#192132;
-    --txt:#e8edf7; --mut:#8b95ab; --dim:#5f6b82;
-    --acc:#6c5ce7; --acc-soft:rgba(108,92,231,.15); --cyan:#22d3ee;
+    --bg:#070a12; --bg2:#0b101c; --card:#0f1522; --card2:#131b2c; --line:#1b2537; --line-soft:#161f30;
+    --txt:#e9eef9; --mut:#8a95ad; --dim:#5d6980;
+    --acc:#6c5ce7; --acc-2:#8b7cf7; --acc-soft:rgba(108,92,231,.16); --cyan:#22d3ee;
     --ok:#34d399; --bad:#f87171; --warn:#fbbf24;
-    --side-bg:rgba(12,16,24,.72); --pill-bg:rgba(255,255,255,.025); --hover:rgba(108,92,231,.06);
-    --glow1:rgba(108,92,231,.16); --glow2:rgba(34,211,238,.08);
+    --side-bg:rgba(9,13,22,.82); --pill-bg:rgba(255,255,255,.03); --hover:rgba(108,92,231,.07);
+    --glow1:rgba(108,92,231,.20); --glow2:rgba(34,211,238,.09);
+    --shadow:0 14px 40px rgba(0,0,0,.28); --card-grad:linear-gradient(180deg, rgba(255,255,255,.028), rgba(255,255,255,0) 42%);
   }
   :root[data-theme="light"]{
-    --bg:#f3f5fa; --card:#ffffff; --card2:#f8fafc; --line:#e2e8f2; --line-soft:#edf1f7;
-    --txt:#0f172a; --mut:#5c6a80; --dim:#8b97ab;
-    --acc:#5b4be6; --acc-soft:rgba(91,75,230,.10); --cyan:#0e7490;
+    --bg:#f4f6fb; --bg2:#eef1f8; --card:#ffffff; --card2:#f7f9fd; --line:#e3e8f2; --line-soft:#edf1f8;
+    --txt:#0f172a; --mut:#5b6880; --dim:#8a96ab;
+    --acc:#5b4be6; --acc-2:#7c6cf0; --acc-soft:rgba(91,75,230,.10); --cyan:#0e7490;
     --ok:#059669; --bad:#dc2626; --warn:#d97706;
-    --side-bg:rgba(255,255,255,.86); --pill-bg:rgba(15,23,42,.03); --hover:rgba(91,75,230,.055);
+    --side-bg:rgba(255,255,255,.88); --pill-bg:rgba(15,23,42,.035); --hover:rgba(91,75,230,.055);
     --glow1:rgba(91,75,230,.10); --glow2:rgba(14,116,144,.05);
+    --shadow:0 10px 28px rgba(15,23,42,.07); --card-grad:linear-gradient(180deg, rgba(15,23,42,.015), rgba(15,23,42,0) 45%);
   }
-  :root[data-theme="light"] body{
-    background:radial-gradient(900px 520px at 10% -10%, var(--glow1) 0%, transparent 60%),
-      radial-gradient(700px 460px at 100% 0%, var(--glow2) 0%, transparent 55%), var(--bg);
-  }
-  :root[data-theme="light"] .scroll thead th{background:var(--card)}
-  :root[data-theme="light"] .side-note{background:rgba(15,23,42,.02)}
-  .theme-btn{cursor:pointer;font:inherit;line-height:1.2}
-  .theme-btn:hover{color:var(--txt);border-color:var(--acc)}
   *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#2a3652 transparent}
   *::-webkit-scrollbar{width:8px;height:8px}
   *::-webkit-scrollbar-thumb{background:#2a3652;border-radius:8px}
   *::-webkit-scrollbar-track{background:transparent}
   ::selection{background:rgba(108,92,231,.35)}
   html{scroll-behavior:smooth}
-  body{margin:0;background:
-    radial-gradient(900px 520px at 10% -10%, var(--glow1) 0%, transparent 60%),
-    radial-gradient(700px 460px at 100% 0%, var(--glow2) 0%, transparent 55%),
-    var(--bg);
-    color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;
+  body{margin:0;min-height:100vh;color:var(--txt);
+    background:radial-gradient(1100px 620px at 8% -14%, var(--glow1) 0%, transparent 62%),
+      radial-gradient(820px 520px at 104% 2%, var(--glow2) 0%, transparent 58%), var(--bg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;
     font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;}
   a{color:inherit;text-decoration:none}
-  .app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+  @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .app{display:grid;grid-template-columns:244px minmax(0,1fr);min-height:100vh}
 
-  /* sidebar */
-  .side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:6px;padding:20px 14px 16px;
-    border-right:1px solid var(--line);background:var(--side-bg);backdrop-filter:blur(8px)}
-  .brand{display:flex;align-items:center;gap:10px;padding:2px 8px 16px}
-  .logo{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:20px;
-    background:linear-gradient(135deg,var(--acc),#4f46e5);box-shadow:0 6px 18px rgba(108,92,231,.35)}
-  .brand h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.1px}
-  .brand .sub{font-size:11px;color:var(--mut)}
+  /* ---------- sidebar ---------- */
+  .side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px;padding:22px 14px 16px;
+    border-right:1px solid var(--line);background:var(--side-bg);backdrop-filter:blur(10px);z-index:30}
+  .brand{display:flex;align-items:center;gap:11px;padding:2px 8px 18px}
+  .logo{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:21px;flex:0 0 auto;
+    background:linear-gradient(135deg,var(--acc),var(--cyan));box-shadow:0 8px 22px rgba(108,92,231,.38)}
+  .brand h1{font-size:16px;margin:0;font-weight:750;letter-spacing:.1px}
+  .brand .sub{font-size:11px;color:var(--mut);margin-top:1px}
   nav.nav{display:flex;flex-direction:column;gap:2px;overflow:auto;flex:1;padding-right:2px}
-  .nav-lbl{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.9px;padding:12px 10px 4px;font-weight:650}
-  .nav a{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;font-size:13px;color:var(--mut);transition:.15s}
+  .nav-lbl{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.95px;padding:14px 10px 5px;font-weight:700}
+  .nav a{display:flex;align-items:center;gap:9px;padding:9px 11px;border-radius:11px;font-size:13px;color:var(--mut);
+    transition:background .15s, color .15s, box-shadow .15s}
   .nav a:hover{color:var(--txt);background:var(--hover)}
-  .nav a.active{color:#fff;background:var(--acc-soft);font-weight:600}
-  .side-note{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:11px;color:var(--mut);
-    background:rgba(255,255,255,.02)}
-  .side-note b{color:var(--txt);font-weight:600}
+  .nav a.active{color:#fff;background:var(--acc-soft);font-weight:650;box-shadow:inset 2px 0 0 var(--acc-2)}
+  :root[data-theme="light"] .nav a.active{color:var(--acc)}
+  .side-card{margin-top:10px;padding:12px 13px;border:1px solid var(--line);border-radius:14px;background:var(--pill-bg);font-size:11.5px;color:var(--mut)}
+  .side-card b{color:var(--txt);font-weight:650}
+  .side-live{display:flex;align-items:center;gap:6px;font-weight:650;color:var(--txt);margin-bottom:4px}
 
-  /* main */
-  .main{min-width:0;padding:22px 28px 56px;max-width:1240px;width:100%}
-  .top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-  .page-title{font-size:22px;font-weight:750;margin:0;letter-spacing:-.2px}
-  .page-sub{font-size:12px;color:var(--mut);margin-top:2px}
+  /* ---------- main / topbar ---------- */
+  .main{min-width:0;padding:24px 30px 60px;max-width:1280px;width:100%}
+  .topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .page-title{font-size:22px;font-weight:780;margin:0;letter-spacing:-.25px}
+  .page-sub{font-size:12.5px;color:var(--mut);margin-top:2px}
   .pills{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
   .pill{padding:5px 11px;border:1px solid var(--line);border-radius:999px;font-size:11px;color:var(--mut);
     background:var(--pill-bg);white-space:nowrap}
-  .pill.live{color:var(--ok);border-color:rgba(52,211,153,.3)}
+  .pill.live{color:var(--ok);border-color:rgba(52,211,153,.32)}
   .pill.rate{color:var(--cyan);border-color:rgba(34,211,238,.28)}
   .pill.owner{color:var(--txt)}
+  .theme-btn{cursor:pointer;font:inherit;line-height:1.2}
+  .theme-btn:hover{color:var(--txt);border-color:var(--acc)}
   .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:5px;
     box-shadow:0 0 0 0 rgba(52,211,153,.55);animation:pulse 2s infinite}
   @keyframes pulse{70%{box-shadow:0 0 0 7px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
 
-  .sec{margin-bottom:26px;scroll-margin-top:14px}
-  .sec-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
-  .sec-head h2{font-size:15px;font-weight:650;margin:0;letter-spacing:.1px}
+  .sec{margin-bottom:28px;scroll-margin-top:14px}
+  .sec-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:11px}
+  .sec-head h2{font-size:15px;font-weight:680;margin:0;letter-spacing:.1px}
   .sec-hint{font-size:12px;color:var(--mut);margin:0}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;
-    transition:border-color .18s ease, box-shadow .18s ease}
-  .card.pad0{padding:0}
+  .card{background:var(--card-grad), var(--card);border:1px solid var(--line);border-radius:18px;padding:17px 19px;
+    box-shadow:var(--shadow);transition:border-color .18s ease, box-shadow .18s ease}
+  .card.pad0{padding:0;overflow:hidden}
   .card:hover{border-color:#2a3750}
-  .kpi.big{background:linear-gradient(180deg, rgba(108,92,231,.12), rgba(18,24,38,0) 58%), var(--card);
-    border-color:rgba(108,92,231,.24)}
-  .err{color:var(--bad);font-size:12px;margin:0 0 10px}
+  :root[data-theme="light"] .card:hover{border-color:#cfd8ea}
+  .err{color:var(--bad);font-size:12px;margin:0 0 12px}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .mut{color:var(--mut)} .acc{color:var(--cyan)}
 
-  /* KPIs */
-  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin-bottom:12px}
-  .kpi .lbl{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.7px;font-weight:600}
-  .kpi .val{font-size:24px;font-weight:750;margin-top:5px;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
-  .kpi.big .val{font-size:30px}
+  /* ---------- hero ---------- */
+  .hero{display:grid;grid-template-columns:minmax(250px,340px) minmax(0,1fr);gap:20px;align-items:stretch;
+    padding:22px 24px;margin-bottom:14px;position:relative;overflow:hidden;
+    background:linear-gradient(135deg, rgba(108,92,231,.26) 0%, rgba(34,211,238,.10) 48%, rgba(15,21,34,0) 78%), var(--card);
+    border-color:rgba(108,92,231,.30);animation:rise .4s ease both}
+  :root[data-theme="light"] .hero{background:linear-gradient(135deg, rgba(91,75,230,.14) 0%, rgba(14,116,144,.07) 50%, rgba(255,255,255,0) 80%), var(--card)}
+  .hero::after{content:"";position:absolute;right:-70px;top:-90px;width:280px;height:280px;border-radius:50%;
+    background:radial-gradient(circle, rgba(108,92,231,.34), transparent 68%);pointer-events:none}
+  .hero-eyebrow{font-size:10.5px;letter-spacing:.9px;text-transform:uppercase;color:var(--mut);font-weight:700}
+  .hero-val{font-size:44px;font-weight:800;letter-spacing:-1.2px;line-height:1.08;margin-top:6px;
+    font-variant-numeric:tabular-nums;background:linear-gradient(90deg,#fff 20%,#b9c4ff 95%);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  :root[data-theme="light"] .hero-val{background:linear-gradient(90deg,#0f172a 20%,#4f46e5 100%);-webkit-background-clip:text;background-clip:text}
+  .hero-ret{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:12.5px;font-weight:700;
+    border:1px solid var(--line);background:var(--pill-bg);margin-top:8px}
+  .hero-ret.ok{color:var(--ok);border-color:rgba(52,211,153,.32)}
+  .hero-ret.bad{color:var(--bad);border-color:rgba(248,113,113,.32)}
+  .hero-note{font-size:11px;color:var(--mut);margin-left:8px}
+  .hero-mini{display:flex;gap:16px;flex-wrap:wrap;margin-top:16px}
+  .hero-mini .m{font-size:11px;color:var(--mut)}
+  .hero-mini .m b{display:block;font-size:15px;color:var(--txt);font-weight:700;font-variant-numeric:tabular-nums}
+  .hero-fresh{font-size:11px;color:var(--dim);margin-top:12px}
+  .hero-chart{min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
+  .hero-chart svg{width:100%;height:132px;display:block}
+  .hero-chart .chart-meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--mut)}
+
+  /* ---------- KPIs ---------- */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin-bottom:14px}
+  .kpi .lbl{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.7px;font-weight:650}
+  .kpi .val{font-size:24px;font-weight:760;margin-top:5px;font-variant-numeric:tabular-nums;letter-spacing:-.35px}
+  .kpi.big .val{font-size:29px}
   .kpi .hint{font-size:11.5px;color:var(--mut);margin-top:3px}
-  .ports{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
-  .port .cap{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;font-weight:600}
-  .port .eq{font-size:25px;font-weight:750;font-variant-numeric:tabular-nums;margin-top:4px}
+  .kpi.big{border-color:rgba(108,92,231,.26);background:linear-gradient(180deg, rgba(108,92,231,.12), rgba(15,21,34,0) 60%), var(--card)}
+  :root[data-theme="light"] .kpi.big{background:linear-gradient(180deg, rgba(91,75,230,.09), rgba(255,255,255,0) 62%), var(--card)}
+  .ports{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px}
+  .port .cap{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;font-weight:650}
+  .port .eq{font-size:25px;font-weight:780;font-variant-numeric:tabular-nums;margin-top:4px}
   .port .ret{font-size:12.5px;font-weight:650}
   .port .meta{font-size:11.5px;color:var(--mut);margin-top:4px}
 
-  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .mut{color:var(--mut)} .acc{color:var(--cyan)}
-
-  /* opportunities */
-  .now-note{font-size:12.5px;color:var(--mut);margin-bottom:12px}
-  .now-note b{color:var(--txt);font-weight:600}
+  /* ---------- opportunities ---------- */
+  .now-note{font-size:12.5px;color:var(--mut);margin-bottom:12px;padding:13px 16px}
+  .now-note b{color:var(--txt);font-weight:650}
   .opps{display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:12px}
   .opp{position:relative;overflow:hidden;transition:transform .15s ease, border-color .15s ease, box-shadow .15s ease}
-  .opp:hover{transform:translateY(-1px);border-color:rgba(108,92,231,.42);box-shadow:0 10px 24px rgba(0,0,0,.35)}
+  .opp:hover{transform:translateY(-2px);border-color:rgba(108,92,231,.45);box-shadow:0 14px 30px rgba(0,0,0,.35)}
   .opp::before{content:"";position:absolute;left:0;top:0;right:0;height:2px;
-    background:linear-gradient(90deg, var(--acc), var(--cyan));opacity:.55}
+    background:linear-gradient(90deg, var(--acc), var(--cyan));opacity:.6}
+  .opp.featured{grid-column:span 2;border-color:rgba(108,92,231,.45);
+    background:linear-gradient(135deg, rgba(108,92,231,.16), rgba(15,21,34,0) 62%), var(--card)}
+  :root[data-theme="light"] .opp.featured{background:linear-gradient(135deg, rgba(91,75,230,.10), rgba(255,255,255,0) 62%), var(--card)}
+  .opp.featured .exp{font-size:31px}
   .opp .cap{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--mut);margin-bottom:5px}
-  .opp .name{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .opp .name{font-size:15px;font-weight:660;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .opp.featured .name{font-size:17px}
   .opp .pair{font-size:12px;color:var(--mut);margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .opp .exp{font-size:23px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1.1}
+  .opp .exp{font-size:23px;font-weight:780;font-variant-numeric:tabular-nums;line-height:1.1}
   .opp .sub{font-size:11.5px;color:var(--mut);margin-top:4px}
-  .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:600;border:1px solid var(--line)}
+  .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:650;border:1px solid var(--line)}
   .tag.ok{color:var(--ok);border-color:rgba(52,211,153,.3);background:rgba(52,211,153,.07)}
   .tag.acc{color:var(--cyan);border-color:rgba(34,211,238,.28);background:rgba(34,211,238,.06)}
+  .tag.hot{color:var(--warn);border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.08)}
 
-  /* live checklist */
+  /* ---------- live checklist ---------- */
   .chk{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.55;padding:5px 0}
   .chk > span:first-child{flex:0 0 18px}
   .chk b{font-weight:650}
 
-  /* tables */
+  /* ---------- tables ---------- */
   table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-  th{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;font-weight:650;
-    text-align:right;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;font-weight:680;
+    text-align:right;padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
   th:first-child, td:first-child{text-align:left}
   td{padding:8px 10px;border-bottom:1px solid var(--line-soft);text-align:right;font-size:13px;white-space:nowrap;vertical-align:top}
   td.l, th.l{text-align:left}
   tbody tr:last-child td{border-bottom:none}
   tbody tr:hover td{background:var(--hover)}
-  .scroll{overflow:auto;max-height:460px;-webkit-overflow-scrolling:touch}
+  .scroll{overflow:auto;max-height:470px;-webkit-overflow-scrolling:touch}
   .scroll thead th{position:sticky;top:0;background:var(--card);z-index:1}
   .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
   .tools input,.tools select{background:var(--card);border:1px solid var(--line);color:var(--txt);
     border-radius:10px;padding:7px 11px;font-size:12.5px;outline:none;min-width:0}
-  .tools input{flex:0 1 260px}
+  .tools input{flex:0 1 270px}
   .tools input:focus,.tools select:focus{border-color:var(--acc);box-shadow:0 0 0 2px rgba(108,92,231,.18)}
   th.sortable{cursor:pointer;user-select:none}
   th.sortable:hover{color:var(--txt)}
   td.ok, td.bad{font-weight:650}
-  .name{font-weight:600}
+  .name{font-weight:620}
   .pair{color:var(--mut);font-size:12px}
   .sub{color:var(--dim);font-size:10.5px;font-weight:400;line-height:1.25}
-  .mny{font-weight:650}
+  .mny{font-weight:660}
   .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:650;border:1px solid var(--line)}
   .badge.filled{color:var(--ok);border-color:rgba(52,211,153,.3);background:rgba(52,211,153,.07)}
   .badge.missed{color:var(--bad);border-color:rgba(248,113,113,.3);background:rgba(248,113,113,.07)}
   .badge.pending{color:var(--warn);border-color:rgba(251,191,36,.3);background:rgba(251,191,36,.07)}
   .empty{color:var(--mut);font-size:13px}
-  .reality-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
-  .reality-grid .val{font-size:22px;font-weight:750;margin-top:4px}
-  footer{margin-top:10px;color:var(--dim);font-size:11px;text-align:center}
+  .reality-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px}
+  .reality-grid .val{font-size:22px;font-weight:760;margin-top:4px}
+  footer{margin-top:14px;color:var(--dim);font-size:11px;text-align:center}
 
-  @media (max-width:920px){
+  @media (max-width:980px){
     .app{display:block}
-    .side{position:sticky;top:0;z-index:30;height:auto;flex-direction:row;align-items:center;gap:8px;
-      padding:8px 10px;border-right:none;border-bottom:1px solid var(--line);background:var(--side-bg);
-      backdrop-filter:blur(10px)}
+    .side{position:sticky;top:0;height:auto;flex-direction:row;align-items:center;gap:8px;
+      padding:8px 10px;border-right:none;border-bottom:1px solid var(--line);background:var(--side-bg);backdrop-filter:blur(10px)}
     .brand{padding:0;flex:0 0 auto}
     .brand h1{font-size:14px} .brand .sub{display:none}
     .logo{width:32px;height:32px;font-size:17px;border-radius:10px}
     nav.nav{flex-direction:row;overflow-x:auto;gap:5px;padding:0;scrollbar-width:none}
     nav.nav::-webkit-scrollbar{display:none}
-    .nav-lbl,.side-note{display:none}
+    .nav-lbl,.side-card{display:none}
     .nav a{padding:6px 11px;border:1px solid var(--line);border-radius:999px;white-space:nowrap;font-size:12px}
-    .nav a.active{background:var(--acc-soft);border-color:rgba(108,92,231,.5)}
-    .main{padding:14px 12px 44px}
+    .nav a.active{box-shadow:none;border-color:rgba(108,92,231,.5)}
+    .main{padding:14px 12px 46px}
     .page-title{font-size:19px}
+    .hero{grid-template-columns:1fr;padding:16px 16px;gap:12px}
+    .hero-val{font-size:34px}
+    .hero-chart svg{height:100px}
     .kpi .val{font-size:21px} .kpi.big .val{font-size:24px}
-    .card{padding:13px 14px;border-radius:14px}
+    .card{padding:13px 14px;border-radius:15px}
     td,th{padding:6px 7px;font-size:12px}
     .sec{scroll-margin-top:58px}
     .tools input{flex:1 1 150px}
+    .opp.featured{grid-column:auto}
+    .opp.featured .exp{font-size:25px}
   }
 </style>
 </head>
@@ -196,7 +230,6 @@
       <a href="#sec-now">🔥 Сейчас</a>
       <a href="#sec-live">🚀 Live-пилот</a>
       <div class="nav-lbl">Данные</div>
-      <a href="#sec-equity">Equity</a>
       <a href="#sec-trades">Открытые позиции</a>
       <a href="#sec-closed">Закрытые сделки</a>
       <a href="#sec-cols">Коллекции</a>
@@ -205,15 +238,18 @@
       <a href="#sec-stress">Стресс-тест</a>
       <a href="#sec-reality">Реальность</a>
     </nav>
-    <div class="side-note"><b>Без реальных сделок.</b><br>Бот следит за рынком и симулирует флипы.</div>
+    <div class="side-card">
+      <div class="side-live"><span class="dot"></span>live · paper</div>
+      <b>Без реальных сделок.</b><br>Бот следит за рынком Portals и симулирует флипы.
+    </div>
   </aside>
 
   <main class="main">
     <span id="top"></span>
-    <div class="top">
+    <div class="topbar">
       <div>
         <h1 class="page-title">GiftFlip Monitor</h1>
-        <div class="page-sub">Подарки Portals · paper-симуляция · прибыль показана в $ по курсу Portals</div>
+        <div class="page-sub">Подарки Portals · paper-симуляция · прибыль в $ по курсу Portals</div>
       </div>
       <div class="pills">
         <span class="pill owner" id="owner">👤 —</span>
@@ -226,10 +262,19 @@
 
     <div id="err" class="err"></div>
 
-    <section class="sec">
-      <div class="kpis" id="kpis"></div>
-      <div class="ports" id="ports"></div>
+    <section class="hero">
+      <div class="hero-left">
+        <div class="hero-eyebrow" id="heroEyebrow">Портфель 50 GRAM · paper</div>
+        <div class="hero-val" id="heroEquity">—</div>
+        <div><span class="hero-ret" id="heroRet">—</span><span class="hero-note">оценка модели, не деньги</span></div>
+        <div class="hero-mini" id="heroMini"></div>
+        <div class="hero-fresh" id="heroFresh">ожидание данных…</div>
+      </div>
+      <div class="hero-chart" id="equity"></div>
     </section>
+
+    <div class="kpis" id="kpis"></div>
+    <div class="ports" id="ports"></div>
 
     <section class="sec" id="sec-now">
       <div class="sec-head">
@@ -246,14 +291,6 @@
         <p class="sec-hint">что готово для реальной торговли через Portals Partner API</p>
       </div>
       <div class="card" id="live"></div>
-    </section>
-
-    <section class="sec" id="sec-equity">
-      <div class="sec-head">
-        <h2>Equity</h2>
-        <p class="sec-hint">как менялась стоимость портфеля 50 GRAM за прогон</p>
-      </div>
-      <div class="card" id="equity"></div>
     </section>
 
     <section class="sec" id="sec-trades">
@@ -337,6 +374,7 @@ const cls = v => Number(v) > 0 ? 'ok' : (Number(v) < 0 ? 'bad' : '');
 const KEY = new URLSearchParams(location.search).get('k') || '';
 let RATE = null;
 let RUB = null;
+let lastDataAt = 0;
 
 // theme (dark default, light via toggle; persisted in localStorage)
 const THEME_KEY = 'gf_theme';
@@ -414,10 +452,72 @@ function render(st) {
   const rates = st.rates || {};
   RATE = rates.gram_usd || null;
   RUB = rates.gram_rub || null;
+  lastDataAt = Date.now();
+  const freshEl = $('#heroFresh');
+  if (freshEl) freshEl.textContent = 'данные обновлены 0 с назад';
 
   $('#rate').textContent = RATE ? `💱 1 GRAM = $${RATE.toFixed(3)}` + (RUB ? ` / ${RUB.toFixed(1)} ₽` : '') : '💱 курс —';
   const usr = st.users;
   $('#owner').textContent = usr && usr.owner ? `👤 ${usr.owner}` : '👤 owner';
+
+  // ---- hero: portfolio value + equity chart ----
+  const ports = st.portfolios || [];
+  const mainP = ports[0] || null;
+  if (mainP) {
+    const u = usdOf(mainP.equity);
+    $('#heroEyebrow').textContent = `Портфель ${num(mainP.capital, 0)} GRAM · paper`;
+    $('#heroEquity').textContent = u === null ? num(mainP.equity, 2) + ' GRAM' : usdStr(u, 2);
+    const retEl = $('#heroRet');
+    retEl.textContent = `${num(mainP.return_pct, 2, true)}% · ${num(mainP.equity, 2)} GRAM`;
+    retEl.className = 'hero-ret ' + cls(mainP.return_pct);
+    $('#heroMini').innerHTML = `
+      <div class="m">закрыто<b>${t.closed}</b></div>
+      <div class="m">открыто<b>${t.open}</b></div>
+      <div class="m">прибыльных<b>${t.win_rate == null ? '—' : num(t.win_rate, 1) + '%'}</b></div>
+      <div class="m">сделок<b>${t.total}</b></div>`;
+  }
+
+  const es = st.equity_series || [];
+  if (es.length >= 2) {
+    const vals = es.map(p => p.equity);
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const W = 600, H = 132, pad = 6;
+    const ptsArr = vals.map((v, i) => {
+      const x = pad + (W - 2 * pad) * i / (vals.length - 1);
+      const y = H - pad - (H - 2 * pad) * (max === min ? 0.5 : (v - min) / (max - min));
+      return [x, y];
+    });
+    const pts = ptsArr.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+    const first = vals[0], last = vals[vals.length - 1];
+    const ret = first ? ((last / first - 1) * 100) : 0;
+    const lastPt = ptsArr[ptsArr.length - 1];
+    const lastU = usdOf(last);
+    const title = lastU === null ? `${num(last, 2)} GRAM` : `${usdStr(lastU, 2)} <span class="mut">(${num(last, 2)} GRAM)</span>`;
+    $('#equity').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;gap:8px;flex-wrap:wrap">
+        <div class="mut" style="font-size:11.5px">Капитал · ${es.length} точек</div>
+        <div class="${cls(ret)}" style="font-weight:700;font-variant-numeric:tabular-nums;font-size:14px">${title} · ${num(ret, 2, true)}%</div>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <defs><linearGradient id="eqg" x1="0" x2="1">
+          <stop offset="0" stop-color="#6c5ce7"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+          <linearGradient id="eqf" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="rgba(108,92,231,.32)"/><stop offset="1" stop-color="rgba(108,92,231,0)"/></linearGradient></defs>
+        <line x1="0" y1="${H*0.25}" x2="${W}" y2="${H*0.25}" stroke="rgba(139,149,171,.10)" stroke-width="1"/>
+        <line x1="0" y1="${H*0.5}" x2="${W}" y2="${H*0.5}" stroke="rgba(139,149,171,.10)" stroke-width="1"/>
+        <line x1="0" y1="${H*0.75}" x2="${W}" y2="${H*0.75}" stroke="rgba(139,149,171,.10)" stroke-width="1"/>
+        <polygon points="${pad},${H} ${pts} ${W - pad},${H}" fill="url(#eqf)"/>
+        <polyline points="${pts}" fill="none" stroke="url(#eqg)" stroke-width="2.6"
+          stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="${lastPt[0].toFixed(1)}" cy="${lastPt[1].toFixed(1)}" r="4" fill="#22d3ee" stroke="#0f1522" stroke-width="2"/>
+      </svg>
+      <div class="chart-meta">
+        <span>${timeHM(es[0].ts)} → ${timeHM(es[es.length-1].ts)}</span>
+        <span>min ${usdOf(min) === null ? num(min,2)+' G' : usdStr(usdOf(min),2)} · max ${usdOf(max) === null ? num(max,2)+' G' : usdStr(usdOf(max),2)}</span>
+      </div>`;
+  } else {
+    $('#equity').innerHTML = '<span class="empty">данных пока мало</span>';
+  }
 
   const fillRate = s.fill_rate == null ? '—' : num(s.fill_rate, 1) + '%';
   const missShare = (s.filled + s.missed) ? num(100 * s.missed / (s.filled + s.missed), 1) + '%' : '—';
@@ -432,7 +532,6 @@ function render(st) {
     kpi('EV24', fmtUsd(t.avg_ev24, 2, true), `${num(t.avg_ev24, 2)} GRAM · ожидаемая прибыль на сделку`, 'acc') +
     kpi('Лоты у флора', st.lots.tracked, `ушло с рынка: ${st.lots.gone}`);
 
-  const ports = st.portfolios || [];
   $('#ports').innerHTML = ports.map(p => {
     const eu = usdOf(p.equity);
     return `
@@ -448,9 +547,9 @@ function render(st) {
   $('#nowcard').innerHTML = opps.length
     ? `<b>${opps.length} свежих возможностей.</b> Как пользоваться: открой Portals → найди коллекцию и пару → купи по цене ≤ «вход» → выставь на продажу по «цель». Прибыль указана после комиссии 2%.`
     : '<span class="empty">Сейчас активных возможностей нет — бот ждёт следующий опрос.</span>';
-  $('#opps').innerHTML = opps.map(o => `
-    <div class="card opp">
-      <div class="cap"><span class="tag ${o.status === 'filled' ? 'ok' : 'acc'}">${o.status === 'filled' ? 'paper-вход' : 'сигнал'}</span>
+  $('#opps').innerHTML = opps.map((o, i) => `
+    <div class="card opp${i === 0 ? ' featured' : ''}">
+      <div class="cap">${i === 0 ? '<span class="tag hot">★ лучшая</span>' : `<span class="tag ${o.status === 'filled' ? 'ok' : 'acc'}">${o.status === 'filled' ? 'paper-вход' : 'сигнал'}</span>`}
         <span>${Math.round(o.age_min)} мин назад</span></div>
       <div class="name">${esc(o.collection)}</div>
       <div class="pair">${esc(o.model)} / ${esc(o.backdrop)}</div>
@@ -470,43 +569,6 @@ function render(st) {
     <div class="chk"><span>⬜</span><span><b>Free-план:</b> аккаунт &gt; 7 дней · действие за 14 дней (депозит считается) · баланс ≥ 10 GRAM</span></div>
     <div class="chk"><span>💼</span><span><b>Бюджет пилота:</b> ${bud ? num(bud, 0) + ' GRAM' : '—'}${budU != null ? ' (' + usdStr(budU, 0) + ')' : ''}
       · лимиты live.py: 50 GRAM, 3 позиции, покупка с ценовым лимитом, листинг по цели</span></div>`;
-
-  const es = st.equity_series || [];
-  if (es.length >= 2) {
-    const vals = es.map(p => p.equity);
-    const min = Math.min(...vals), max = Math.max(...vals);
-    const W = 600, H = 110, pad = 6;
-    const pts = vals.map((v, i) => {
-      const x = pad + (W - 2 * pad) * i / (vals.length - 1);
-      const y = H - pad - (H - 2 * pad) * (max === min ? 0.5 : (v - min) / (max - min));
-      return x.toFixed(1) + ',' + y.toFixed(1);
-    }).join(' ');
-    const first = vals[0], last = vals[vals.length - 1];
-    const ret = first ? ((last / first - 1) * 100) : 0;
-    const lastU = usdOf(last);
-    const title = lastU === null ? `${num(last, 2)} GRAM` : `${usdStr(lastU, 2)} <span class="mut">(${num(last, 2)} GRAM)</span>`;
-    $('#equity').innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;gap:8px;flex-wrap:wrap">
-        <div class="mut" style="font-size:11.5px">Капитал 50 GRAM · ${es.length} точек</div>
-        <div class="${cls(ret)}" style="font-weight:700;font-variant-numeric:tabular-nums;font-size:15px">${title} · ${num(ret, 2, true)}%</div>
-      </div>
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:110px;display:block">
-        <defs><linearGradient id="eqg" x1="0" x2="1">
-          <stop offset="0" stop-color="#6c5ce7"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
-          <linearGradient id="eqf" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="rgba(108,92,231,.30)"/><stop offset="1" stop-color="rgba(108,92,231,0)"/></linearGradient></defs>
-        <line x1="0" y1="${H*0.25}" x2="${W}" y2="${H*0.25}" stroke="rgba(139,149,171,.10)" stroke-width="1"/>
-        <line x1="0" y1="${H*0.5}" x2="${W}" y2="${H*0.5}" stroke="rgba(139,149,171,.10)" stroke-width="1"/>
-        <line x1="0" y1="${H*0.75}" x2="${W}" y2="${H*0.75}" stroke="rgba(139,149,171,.10)" stroke-width="1"/>
-        <polygon points="${pad},${H} ${pts} ${W - pad},${H}" fill="url(#eqf)"/>
-        <polyline points="${pts}" fill="none" stroke="url(#eqg)" stroke-width="2.5"
-          stroke-linejoin="round" stroke-linecap="round"/>
-      </svg>
-      <div class="sec-hint" style="margin-top:4px">${timeHM(es[0].ts)} → ${timeHM(es[es.length-1].ts)} ·
-        min ${usdOf(min) === null ? num(min,2)+' G' : usdStr(usdOf(min),2)} · max ${usdOf(max) === null ? num(max,2)+' G' : usdStr(usdOf(max),2)}</div>`;
-  } else {
-    $('#equity').innerHTML = '<span class="empty">данных пока мало</span>';
-  }
 
   const fq = ($('#f-trades').value || '').trim().toLowerCase();
   const allOt = (st.open_trades || []).map(x => ({
@@ -651,7 +713,7 @@ function render(st) {
     const e24 = st.errors_24h ?? st.errors;
     const le = st.last_error;
     errEl.className = e24 ? 'err' : 'sec-hint';
-    errEl.style.margin = '0 0 10px';
+    errEl.style.margin = '0 0 12px';
     errEl.textContent = `сбои опроса движка: всего ${st.errors} · за 24ч: ${e24}` +
       (le ? ` · последний ${timeHM(le.ts)}: ${String(le.text || '').slice(0, 90)}` : '');
     errEl.title = le ? String(le.text || '') : '';
@@ -672,6 +734,14 @@ async function tick() {
 }
 tick();
 setInterval(tick, 10000);
+
+// freshness counter (1s tick independent of the 10s data refresh)
+setInterval(() => {
+  const el = document.getElementById('heroFresh');
+  if (!el || !lastDataAt) return;
+  const sec = Math.round((Date.now() - lastDataAt) / 1000);
+  el.textContent = 'данные обновлены ' + sec + ' с назад';
+}, 1000);
 
 // sorting: click a header to toggle asc/desc (state survives auto-refresh)
 document.addEventListener('click', e => {

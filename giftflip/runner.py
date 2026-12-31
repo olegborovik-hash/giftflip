@@ -247,7 +247,7 @@ def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, 
             lines.append(f"• #{c['id']} {ui.esc(c['collection'][:18])} · <b>{c['pnl']:+.2f}</b>{cusd}")
     text = "\n".join(lines)
     for cid in chats:
-        bot.send(cid, text, reply_markup=ui._kb(ui.NAV))
+        bot.send(cid, text, reply_markup=ui._kb(ui.NOTIFY_KB))
     state["pending_trades"].clear()
     state["pending_closed"].clear()
     state["last_sent"] = now
@@ -376,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
                     pass
                 if not mid:
                     continue
-                key = data if data in CALLBACK_KEYS else "menu"
+                key = data if data.split(":", 1)[0] in CALLBACK_KEYS else "menu"
                 try:
                     text, kb = ui.render(engine, key, view_ctx(profiles, prof))
                     try:

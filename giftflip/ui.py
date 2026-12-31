@@ -69,6 +69,21 @@ NAV_BACK = [
     [("🔄 Обновить", "refresh"), ("🔥 Сейчас", "now")],
     [("📖 Гайд", "guide"), ("🏠 Меню", "menu")],
 ]
+NOTIFY_KB = [
+    [("🔥 Сейчас", "now"), ("📊 Статус", "status")],
+    [("📖 Гайд", "guide"), ("🏠 Меню", "menu")],
+]
+PAGE_SIZE = 15
+
+
+def _page_kb(base: str, page: int, total: int) -> dict:
+    """Keyboard for paginated lists: refresh + prev/next + quick links."""
+    nav: list[tuple[str, str]] = [("🔄 Обновить", "refresh")]
+    if page > 1:
+        nav.append(("◀ Назад", f"{base}:{page - 1}"))
+    if page * PAGE_SIZE < total:
+        nav.append(("Ещё ▶", f"{base}:{page + 1}"))
+    return _kb([nav, [("🔥 Сейчас", "now"), ("📖 Гайд", "guide"), ("🏠 Меню", "menu")]])
 
 # persistent reply keyboard (bottom of the chat) + text->view map for its buttons
 REPLY_KEYBOARD = {
@@ -210,19 +225,25 @@ def report(engine) -> tuple[str, dict]:
     return "\n".join(lines), _kb(NAV_BACK)
 
 
-def positions(engine) -> tuple[str, dict]:
-    rows = engine._con.execute("SELECT * FROM trades WHERE status='open' ORDER BY id DESC LIMIT 15").fetchall()
+def positions(engine, page: int = 1) -> tuple[str, dict]:
+    total = engine.stats()["open"]
+    page = max(1, int(page))
+    rows = engine._con.execute(
+        "SELECT * FROM trades WHERE status='open' ORDER BY id DESC LIMIT ? OFFSET ?",
+        (PAGE_SIZE, (page - 1) * PAGE_SIZE),
+    ).fetchall()
     if not rows:
         return "💼 Открытых бумажных позиций нет.", _kb(NAV_BACK)
     rate = engine.rates().get("gram_usd")
-    lines = [f"💼 <b>Открытые позиции</b> ({len(rows)} из открытых)"]
+    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    lines = [f"💼 <b>Открытые позиции</b> · стр. {page}/{pages} · всего {total}"]
     for t in rows:
         lines.append(
             f"#{t['id']} {esc(t['collection'][:16])} {esc(t['model'][:12])}/{esc(t['backdrop'][:10])}\n"
             f"   {t['entry']:.2f} → {t['exit_ask']:.2f} · ожид <b>{_both(t['expected_net'], rate, True)}</b> · "
             f"mark {t['mark']:.2f} · P24h {t['prob_24h']:.0%}"
         )
-    return "\n".join(lines), _kb(NAV_BACK)
+    return "\n".join(lines), _page_kb("positions", page, total)
 
 
 def top(engine) -> tuple[str, dict]:
@@ -256,20 +277,25 @@ def collections(engine) -> tuple[str, dict]:
     return "\n".join(lines), _kb(NAV_BACK)
 
 
-def signals(engine) -> tuple[str, dict]:
-    rows = engine._con.execute("SELECT * FROM signals ORDER BY id DESC LIMIT 15").fetchall()
+def signals(engine, page: int = 1) -> tuple[str, dict]:
+    total = engine._con.execute("SELECT COUNT(*) c FROM signals").fetchone()["c"]
+    page = max(1, int(page))
+    rows = engine._con.execute(
+        "SELECT * FROM signals ORDER BY id DESC LIMIT ? OFFSET ?", (PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    ).fetchall()
     if not rows:
         return "📡 Сигналов пока нет.", _kb(NAV_BACK)
     rate = engine.rates().get("gram_usd")
+    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
     icons = {"filled": "✅", "missed": "❌", "pending": "⏳"}
-    lines = ["📡 <b>Последние сигналы</b>"]
+    lines = [f"📡 <b>Последние сигналы</b> · стр. {page}/{pages} · всего {total}"]
     for s in rows:
         lines.append(
             f"{icons.get(s['status'], '•')} {time.strftime('%H:%M', time.localtime(s['ts']))} "
             f"{esc(s['collection'][:15])} {esc(s['model'][:12])}/{esc(s['backdrop'][:10])} · "
             f"{s['entry']:.2f}→{s['exit_ask']:.2f} · {_both(s['expected_net'], rate, True)}"
         )
-    return "\n".join(lines), _kb(NAV_BACK)
+    return "\n".join(lines), _page_kb("signals", page, total)
 
 
 def now_view(engine) -> tuple[str, dict]:
@@ -484,15 +510,20 @@ def stress(engine) -> tuple[str, dict]:
     return "\n".join(lines), _kb(NAV_BACK)
 
 
-def closed(engine) -> tuple[str, dict]:
-    rows = engine._con.execute(
-        "SELECT * FROM trades WHERE status='closed' ORDER BY id DESC LIMIT 15"
-    ).fetchall()
+def closed(engine, page: int = 1) -> tuple[str, dict]:
     s = engine.stats()
     rate = s.get("gram_usd")
+    total = s["closed"]
+    page = max(1, int(page))
+    rows = engine._con.execute(
+        "SELECT * FROM trades WHERE status='closed' ORDER BY id DESC LIMIT ? OFFSET ?",
+        (PAGE_SIZE, (page - 1) * PAGE_SIZE),
+    ).fetchall()
+    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
     head = (
-        f"🧾 <b>Закрытые сделки</b> · всего {s['closed']} · сумма {_both(s['realized_sum'], rate, True)} · "
-        f"винрейт {_f(s['win_rate'], 1)}%"
+        f"🧾 <b>Закрытые сделки</b> · всего {total} · сумма {_both(s['realized_sum'], rate, True)} · "
+        f"прибыльных {_f(s['win_rate'], 1)}%"
+        + (f" · стр. {page}/{pages}" if pages > 1 else "")
     )
     if not rows:
         return head + "\n\nзакрытых сделок пока нет.", _kb(NAV_BACK)
@@ -502,7 +533,7 @@ def closed(engine) -> tuple[str, dict]:
             f"#{t['id']} {esc(t['collection'][:16])} {esc(t['model'][:12])}/{esc(t['backdrop'][:10])} · "
             f"{t['entry']:.2f}→{t['exit_price']:.2f} · <b>{_both(t['pnl'], rate, True)}</b>"
         )
-    return "\n".join(lines), _kb(NAV_BACK)
+    return "\n".join(lines), _page_kb("closed", page, total)
 
 
 def profile(engine, ctx: dict | None = None) -> tuple[str, dict]:
@@ -557,6 +588,9 @@ def profile(engine, ctx: dict | None = None) -> tuple[str, dict]:
 
 def render(engine, key: str, ctx: dict | None = None) -> tuple[str, dict]:
     key = (key or "menu").lower()
+    base, _, page_s = key.partition(":")
+    page = int(page_s) if page_s.isdigit() else 1
+    key = base
     if key in ("menu", "start", "refresh"):
         return menu(engine)
     if key == "status":
@@ -564,17 +598,17 @@ def render(engine, key: str, ctx: dict | None = None) -> tuple[str, dict]:
     if key == "report":
         return report(engine)
     if key == "positions":
-        return positions(engine)
+        return positions(engine, page)
     if key == "top":
         return top(engine)
     if key == "collections":
         return collections(engine)
     if key == "signals":
-        return signals(engine)
+        return signals(engine, page)
     if key == "stress":
         return stress(engine)
     if key in ("closed", "trades"):
-        return closed(engine)
+        return closed(engine, page)
     if key == "reality":
         return reality(engine)
     if key == "profile":
