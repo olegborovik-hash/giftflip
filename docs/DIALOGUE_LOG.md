@@ -304,3 +304,14 @@ inline-SVG спарклайн equity, колонка «Возр.,ч» (`age_h`) 
 EasyGiftNews — промо-капсулы (Ice Queen, bear, Angel, новогодние −30%), новостей маркетплейсов нет.
 Раннер перезапущен с новым кодом (pid 42188, 527 мин → до ~10:05), опросы идут (polls 100+);
 документы и GitHub обновлены.
+
+**Ночной марафон, 31.12 03:15 (автономный запуск):** состояние — polls 177, signals 200,
+trades 172 (96 откр., 76 закр., realized +102.85), 0 ошибок. Reality-check: исчезло 143/172
+(83.1%), статусы unlisted 78 / withdrawn 48 / giveaway 16; 1ч факт 70.7% vs модель 20%;
+mark<цели 0/96; exit/VWAP медиана 0.93 (выше VWAP 36/96). Реализованы пункты бэклога 3 и 4:
+`stats()`/`report_text()`/`ui.report` — разбивка по источникам (pair_gap/below_prev_floor),
+open_marked_down/open_in_minus/worst_open; `/export` — `TgBot.send_document` (multipart),
+`build_trades_csv()`, CSV всех paper-сделок + report.txt файлом (зарегистрировано в командах).
+Research-обзор: EasyGiftNews без изменений (промо-капсулы). Раннер перезапущен (pid 8352,
+408 мин → до ~10:05); тесты (`test_ui` с export/breakdown, `test_live`, `verify_all`) — OK;
+документы и GitHub обновлены.

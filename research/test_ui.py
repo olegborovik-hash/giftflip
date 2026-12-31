@@ -23,6 +23,15 @@ print("trades:", st["trades"]["total"], "open", st["trades"]["open"], "realized"
 print("portfolios:", [(p["capital"], round(p["equity"], 2)) for p in st["portfolios"]])
 print("collections:", len(st["collections"]), "open_trades:", len(st["open_trades"]))
 
+from giftflip.runner import build_trades_csv
+
+csv_bytes, n = build_trades_csv(e)
+assert n > 0 and b"collection" in csv_bytes and b"status" in csv_bytes
+print("export csv ok:", n, "rows,", len(csv_bytes), "bytes")
+txt = e.report_text(full=True)
+assert "по источникам" in txt and "открытые: mark<цели" in txt
+print("report breakdown ok")
+
 srv = start_webapp("data/giftflip_bot_night.db", port=8799)
 try:
     with urllib.request.urlopen("http://127.0.0.1:8799/", timeout=10) as r:

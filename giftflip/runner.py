@@ -14,10 +14,13 @@ No real trades are made: monitoring and simulation only.
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import time
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 
 from . import ui
@@ -77,6 +80,30 @@ class TgBot:
             except Exception as exc:  # noqa: BLE001
                 print("send failed:", exc, flush=True)
 
+    def send_document(self, chat_id: int, filename: str, content: bytes, caption: str | None = None) -> None:
+        boundary = "----giftflip" + uuid.uuid4().hex
+        parts: list[bytes] = []
+
+        def field(name: str, value: str) -> None:
+            parts.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
+            )
+
+        field("chat_id", str(chat_id))
+        if caption:
+            field("caption", caption[:900])
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{filename}"\r\n'
+            f"Content-Type: application/octet-stream\r\n\r\n".encode("utf-8") + content + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        req = urllib.request.Request(
+            f"{self.base}/sendDocument", data=b"".join(parts),
+            headers={"content-type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(req, timeout=40) as r:
+            r.read()
+
     def updates(self, offset: int, timeout: int = 20):
         try:
             data = self.call("getUpdates", http_timeout=timeout + 15, offset=offset, timeout=timeout)
@@ -119,6 +146,7 @@ def register_commands(bot: TgBot) -> None:
         {"command": "stress", "description": "Стресс-тест (худшие сценарии)"},
         {"command": "trades", "description": "Закрытые сделки"},
         {"command": "reality", "description": "Проверка реальности сделок"},
+        {"command": "export", "description": "Экспорт CSV сделок и отчёта файлом"},
         {"command": "help", "description": "Справка"},
     ]
     try:
@@ -135,6 +163,28 @@ def set_webapp_menu_button(bot: TgBot, url: str) -> None:
         print("webapp menu button set:", url, flush=True)
     except Exception as exc:  # noqa: BLE001
         print("setChatMenuButton failed:", exc, flush=True)
+
+
+def build_trades_csv(engine: Engine) -> tuple[bytes, int]:
+    """CSV of all paper trades (open + closed) for /export."""
+    with engine._lock:
+        rows = [dict(r) for r in engine._con.execute("SELECT * FROM trades ORDER BY id")]
+    cols = ["id", "status", "collection", "model", "backdrop", "entry", "exit_ask", "expected_net",
+            "mark", "prob_1h", "prob_6h", "prob_24h", "prob_72h", "opened_ts", "exit_ts", "exit_price", "pnl"]
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+    w.writeheader()
+    for r in rows:
+        w.writerow({k: r.get(k) for k in cols})
+    return buf.getvalue().encode("utf-8"), len(rows)
+
+
+def export_chat(bot: TgBot, engine: Engine, chat_id: int) -> None:
+    csv_bytes, n = build_trades_csv(engine)
+    bot.send_document(chat_id, "giftflip_trades.csv", csv_bytes, caption=f"paper-сделки: {n}")
+    bot.send_document(chat_id, "giftflip_report.txt", engine.report_text(full=True).encode("utf-8"),
+                      caption="текущий отчёт")
+    bot.send(chat_id, "📤 Экспорт отправлен: giftflip_trades.csv + giftflip_report.txt")
 
 
 def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, now: float) -> None:
@@ -303,6 +353,12 @@ def main(argv: list[str] | None = None) -> int:
                 save_chats(chats)
             cmd = text.split()[0].split("@")[0].lower() if text else ""
             if not cmd:
+                continue
+            if cmd == "/export":
+                try:
+                    export_chat(bot, engine, chat_id)
+                except Exception as exc:  # noqa: BLE001
+                    bot.send(chat_id, f"⚠️ ошибка экспорта: {exc}", parse_mode=None)
                 continue
             key = VIEW_CMDS.get(cmd.lstrip("/")) if cmd.startswith("/") else None
             try:

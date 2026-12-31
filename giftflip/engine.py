@@ -687,6 +687,34 @@ class Engine:
         sum_marked = sum(marked_pnl) if marked_pnl else 0.0
         lots_tracked = self._con.execute("SELECT COUNT(*) c FROM lots").fetchone()["c"]
         lots_gone = self._con.execute("SELECT COUNT(*) c FROM lots WHERE gone_ts IS NOT NULL").fetchone()["c"]
+        # signals and fill rate by source (pair_gap / below_prev_floor)
+        by_source: dict[str, dict] = {}
+        for r in self._con.execute(
+            "SELECT source, COUNT(*) total, SUM(CASE WHEN status='filled' THEN 1 ELSE 0 END) filled, "
+            "SUM(CASE WHEN status='missed' THEN 1 ELSE 0 END) missed FROM signals GROUP BY source"
+        ):
+            fl, ms = int(r["filled"] or 0), int(r["missed"] or 0)
+            by_source[r["source"] or "?"] = {
+                "signals": int(r["total"] or 0), "filled": fl, "missed": ms,
+                "fill_rate": (fl / (fl + ms) * 100) if (fl + ms) else None,
+            }
+        # open positions: marked below target, in minus, worst open
+        open_marked_down = 0
+        open_in_minus = 0
+        worst_open = None
+        for t in opened:
+            mark = t["mark"] if t["mark"] is not None else t["entry"]
+            if (t["exit_ask"] or 0) and mark < t["exit_ask"] - 0.005:
+                open_marked_down += 1
+            mpnl = mark * (1 - t["fee"]) - t["entry"]
+            if mpnl < 0:
+                open_in_minus += 1
+            if worst_open is None or mpnl < worst_open["marked_pnl"]:
+                worst_open = {
+                    "id": t["id"], "collection": t["collection"], "model": t["model"],
+                    "backdrop": t["backdrop"], "entry": t["entry"], "exit_ask": t["exit_ask"],
+                    "mark": mark, "marked_pnl": mpnl,
+                }
         return {
             "now": now, "uptime_min": uptime_min, "polls": self.poll_count,
             "collections": len(self.collections), "signals": n_sig, "signals_by_status": by_status,
@@ -704,6 +732,9 @@ class Engine:
             "avg_ev24": statistics.mean(ev24) if ev24 else None,
             "sum_ev24": sum(ev24) if ev24 else 0.0,
             "lots_tracked": lots_tracked, "lots_gone": lots_gone,
+            "by_source": by_source,
+            "open_marked_down": open_marked_down, "open_in_minus": open_in_minus,
+            "worst_open": worst_open,
             "portfolios": port, "per_collection": per_col, "hazards": hazards,
             "last_error": self.last_error,
         }
@@ -725,6 +756,17 @@ class Engine:
         lines.append(f"  закрытые: avg {f(s['avg_closed_pnl'])} GRAM, винрейт {f(s['win_rate'], 1)}%, сумма {f(s['realized_sum'])}")
         lines.append(f"  открытые (бумажная оценка по цели, НЕ реализовано): {f(s['unrealized_sum'])}")
         lines.append(f"  лоты у флора: {s['lots_tracked']} отслежено, {s['lots_gone']} ушло")
+        if s["by_source"]:
+            parts = ", ".join(
+                f"{k}: {v['signals']} сигн / fill {f(v['fill_rate'], 1)}%"
+                for k, v in s["by_source"].items()
+            )
+            lines.append(f"  по источникам: {parts}")
+        wo = s["worst_open"]
+        lines.append(
+            f"  открытые: mark<цели {s['open_marked_down']} из {s['open']}, в минусе {s['open_in_minus']}"
+            + (f"; худшая #{wo['id']} {wo['collection']} ({wo['marked_pnl']:+.2f})" if wo else "")
+        )
         lines.append("")
         lines.append("Портфели по капиталу:")
         for p in s["portfolios"]:

@@ -101,6 +101,16 @@ def report(engine) -> tuple[str, dict]:
         f"Закрытые: avg {_f(s['avg_closed_pnl'], 2, True)} GRAM · винрейт {_f(s['win_rate'], 1)}% · сумма {_f(s['realized_sum'], 2, True)}",
         f"Открытые (бумажно, НЕ реализовано): {_f(s['unrealized_sum'], 2, True)} GRAM",
         f"Лоты у флора: {s['lots_tracked']} · ушло {s['lots_gone']}",
+    ]
+    if s.get("by_source"):
+        src = ", ".join(f"{esc(k)}: {v['signals']} сигн / {_f(v['fill_rate'], 1)}%" for k, v in s["by_source"].items())
+        lines.append(f"По источникам: {src}")
+    wo = s.get("worst_open")
+    lines.append(
+        f"Открытые: mark&lt;цели {s['open_marked_down']}/{s['open']} · в минусе {s['open_in_minus']}"
+        + (f" · худшая #{wo['id']} {esc(wo['collection'][:16])} {wo['marked_pnl']:+.2f}" if wo else "")
+    )
+    lines += [
         "",
         "<b>Портфели:</b>",
         _portfolios(s),
@@ -191,7 +201,8 @@ HELP = (
     "/menu — главное меню\n/status — статус\n/report — полный отчёт\n"
     "/positions — открытые позиции\n/top — топ позиций\n/collections — коллекции\n"
     "/signals — последние сигналы\n/stress — стресс-тест (худшие сценарии)\n"
-    "/trades — закрытые сделки\n/reality — проверка реальности сделок\n/help — справка\n\n"
+    "/trades — закрытые сделки\n/reality — проверка реальности сделок\n"
+    "/export — CSV сделок и отчёт файлом\n/help — справка\n\n"
     "<i>Реальных покупок и продаж нет: только чтение публичного API Portals и симуляция.</i>"
 )
 

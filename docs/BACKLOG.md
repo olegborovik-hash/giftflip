@@ -15,11 +15,12 @@
 - [x] 2. **Дашборд: график equity** (сделано 31.12 01:18). В `/api/state` — `equity_series`
   (ts, equity по минимальному капиталу, до 600 точек), в `index.html` — inline-SVG спарклайн;
   колонка «Возр.,ч» (`age_h`) в таблице открытых позиций.
-- [ ] 3. **Отчёт: разбивка по источникам и худшие позиции.** В `stats()`/`report_text()`:
-  сигналы и fill rate по `source` (pair_gap / below_prev_floor), число открытых позиций в
-  минусе (mark < entry), худшая бумажная позиция; показать в `ui.report`.
-- [ ] 4. **`/export` в боте.** `sendDocument`: отчёты `data/report-*.txt|json` и CSV
-  открытых/закрытых сделок (сформировать на лету). Команда + кнопка.
+- [x] 3. **Отчёт: разбивка по источникам и худшие позиции** (сделано 31.12 03:18). В `stats()`:
+  `by_source` (сигналы/filled/missed/fill_rate по pair_gap/below_prev_floor), `open_marked_down`,
+  `open_in_minus`, `worst_open`; выведено в `report_text()` и `ui.report`.
+- [x] 4. **`/export` в боте** (сделано 31.12 03:18). `TgBot.send_document` (multipart),
+  `build_trades_csv()` (CSV всех paper-сделок), `/export` шлёт `giftflip_trades.csv` и
+  `giftflip_report.txt`; команда зарегистрирована в setMyCommands и HELP.
 - [ ] 5. **Юнит-тест движка (оффлайн).** `research/test_engine_unit.py` с фейковым клиентом:
   сигнал → fill (в т.ч. при снижении цены) → missed(gone) → закрытие по расписанию →
   `portfolio_state`; без сети.
