@@ -71,30 +71,35 @@ print("owner switch ok:", oid2)
 p.log_event("access", "test")
 assert any(e["kind"] == "access" for e in p.recent_events(5))
 
-# 7. invite codes: create -> redeem -> user active; limits, revoke, expiry, unknown
-inv = p.create_invite(444, max_uses=2, ttl_hours=1.0)
+# 7. invite codes: default = 30 days, unlimited uses; create -> redeem -> active; revoke, expiry, unknown
+inv = p.create_invite(444)
 assert inv["code"].startswith("GF-") and len(inv["code"]) == 9, inv
-ok, why = p.redeem_invite(inv["code"], 555, "newbie", "New")
-assert ok and p.is_allowed(555) and p.get(555)["role"] == "user" and p.get(555)["status"] == "active", (ok, why)
-assert p.get_invite(inv["code"])["used"] == 1
-ok2, _ = p.redeem_invite(inv["code"].lower(), 556)
-assert ok2 and p.is_allowed(556)
-ok3, why3 = p.redeem_invite(inv["code"], 557)
-assert not ok3 and "использован" in why3, why3
-assert not p.is_allowed(557)
-inv2 = p.create_invite(444, max_uses=1, ttl_hours=1.0)
+assert inv["max_uses"] == 0 and abs(inv["expires_ts"] - (time.time() + 30 * 86400)) < 120, inv
+for uid in (555, 556, 557):
+    ok, why = p.redeem_invite(inv["code"], uid, f"u{uid}", "New")
+    assert ok and p.is_allowed(uid) and p.get(uid)["role"] == "user" and p.get(uid)["status"] == "active", (uid, ok, why)
+assert p.get_invite(inv["code"])["used"] == 3
+assert any(i["code"] == inv["code"] and i.get("unlimited") for i in p.list_invites())
+# limited invite still works if explicitly asked (max_uses>0)
+lim = p.create_invite(444, max_uses=1, ttl_hours=1.0)
+ok, _ = p.redeem_invite(lim["code"].lower(), 558)
+assert ok
+ok2, why2 = p.redeem_invite(lim["code"], 559)
+assert not ok2 and "использован" in why2, why2
+assert not p.is_allowed(559)
+# revoke / expiry / unknown
+inv2 = p.create_invite(444)
 assert p.revoke_invite(inv2["code"])
-ok4, why4 = p.redeem_invite(inv2["code"], 557)
-assert not ok4 and "истёк" in why4, why4
-inv3 = p.create_invite(444, max_uses=1, ttl_hours=0.1)
+ok3, why3 = p.redeem_invite(inv2["code"], 560)
+assert not ok3 and "истёк" in why3, why3
+inv3 = p.create_invite(444)
 p._con.execute("UPDATE invites SET expires_ts=? WHERE code=?", (time.time() - 10, inv3["code"]))
 p._con.commit()
-ok5, why5 = p.redeem_invite(inv3["code"], 557)
-assert not ok5 and "истёк" in why5, why5
-ok6, why6 = p.redeem_invite("GF-NOPE00", 557)
-assert not ok6 and "не найден" in why6, why6
-assert any(i["code"] == inv["code"] for i in p.list_invites())
-print("invites ok:", inv["code"], "/ activated 555,556; limits/revoke/expiry/unknown enforced")
+ok4, why4 = p.redeem_invite(inv3["code"], 560)
+assert not ok4 and "истёк" in why4, why4
+ok5, why5 = p.redeem_invite("GF-NOPE00", 560)
+assert not ok5 and "не найден" in why5, why5
+print("invites ok:", inv["code"], "/ 30d unlimited (3 users); limited/revoke/expiry/unknown enforced")
 p.close()
 
 for f in (tmp, owner_file, chats_file):

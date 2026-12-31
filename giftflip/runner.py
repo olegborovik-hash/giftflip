@@ -581,25 +581,25 @@ def main(argv: list[str] | None = None) -> int:
                 parts = text.split()
                 try:
                     if cmd == "/invite":
-                        uses = int(parts[1]) if len(parts) >= 2 else 1
-                        hours = float(parts[2].replace(",", ".")) if len(parts) >= 3 else 24.0
-                        inv = profiles.create_invite(owner_id, max_uses=uses, ttl_hours=hours)
+                        days = float(parts[1].replace(",", ".")) if len(parts) >= 2 else 30.0
+                        inv = profiles.create_invite(owner_id, max_uses=0, ttl_hours=days * 24.0)
                         bot.send(
                             chat_id,
-                            "🎟 <b>Код-приглашение</b>\n\n<code>" + inv["code"] + "</code>\n\n"
-                            f"Действует: {hours:g} ч · использований: {uses}\n"
-                            f"Человек пишет боту: <code>/start {inv['code']}</code> (или просто код).\n"
-                            "<i>После /revoke код перестаёт работать; /invites — список активных.</i>",
+                            "🎟 <b>Код-приглашение на " + f"{days:g} дн." + "</b>\n\n<code>" + inv["code"] + "</code>\n\n"
+                            "Без ограничения по числу людей. Пусть человек напишет боту:\n"
+                            f"<code>/start {inv['code']}</code> (или просто код).\n\n"
+                            "<i>/invites — активные коды · /revoke &lt;CODE&gt; — отозвать.</i>",
                         )
                     elif cmd == "/invites":
                         invs = profiles.list_invites(active_only=True)
                         if not invs:
-                            bot.send(chat_id, "Активных кодов нет. Создать: /invite [использований] [часов]")
+                            bot.send(chat_id, "Активных кодов нет. Создать: /invite [дней] (по умолчанию 30)")
                         else:
                             lines = [f"🎟 <b>Активные коды</b> ({len(invs)})"]
                             for iv in invs:
-                                lines.append(f"• <code>{iv['code']}</code> · {iv['used']}/{iv['max_uses']} · "
-                                             f"ещё {iv['left_h']} ч")
+                                uses = "∞" if iv.get("unlimited") else f"{iv['used']}/{iv['max_uses']}"
+                                left = f"{iv['left_d']:g} дн" if iv["left_d"] >= 1 else f"{iv['left_h']:g} ч"
+                                lines.append(f"• <code>{iv['code']}</code> · {uses} · ещё {left}")
                             bot.send(chat_id, "\n".join(lines))
                     else:  # /revoke
                         if len(parts) >= 2 and profiles.revoke_invite(parts[1]):
@@ -607,7 +607,7 @@ def main(argv: list[str] | None = None) -> int:
                         else:
                             bot.send(chat_id, "Формат: /revoke &lt;CODE&gt;")
                 except ValueError:
-                    bot.send(chat_id, "⚠️ Формат: /invite [использований] [часов], /revoke &lt;CODE&gt;.")
+                    bot.send(chat_id, "⚠️ Формат: /invite [дней], /revoke &lt;CODE&gt;.")
                 continue
             if cmd == "/export":
                 try:

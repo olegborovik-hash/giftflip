@@ -189,24 +189,28 @@ class Profiles:
         r = self._con.execute("SELECT * FROM invites WHERE code=?", (code,)).fetchone()
         return dict(r) if r else None
 
-    def create_invite(self, created_by: int, max_uses: int = 1, ttl_hours: float = 24.0, note: str = "") -> dict:
+    def create_invite(self, created_by: int, max_uses: int = 0, ttl_hours: float = 720.0, note: str = "") -> dict:
+        """Creates an invite code. Defaults: valid 30 days (720 h), unlimited uses (max_uses=0)."""
         code = self._new_code()
         now = time.time()
         expires = now + max(0.1, float(ttl_hours)) * 3600.0
         self._con.execute(
             "INSERT INTO invites(code, created_ts, created_by, expires_ts, max_uses, used, note) VALUES(?,?,?,?,?,0,?)",
-            (code, now, int(created_by), expires, max(1, int(max_uses)), note or None),
+            (code, now, int(created_by), expires, max(0, int(max_uses)), note or None),
         )
         self._con.commit()
-        self.log_event("invite", f"created {code} uses={max(1, int(max_uses))} ttl={ttl_hours}h")
+        self.log_event("invite", f"created {code} uses={'inf' if int(max_uses) <= 0 else max_uses} ttl={ttl_hours}h")
         return self.get_invite(code)
 
     def list_invites(self, active_only: bool = False) -> list[dict]:
         rows = [dict(r) for r in self._con.execute("SELECT * FROM invites ORDER BY created_ts DESC LIMIT 50")]
         now = time.time()
         for r in rows:
-            r["valid"] = bool(r["used"] < r["max_uses"] and r["expires_ts"] > now)
+            unlimited = int(r["max_uses"] or 0) <= 0
+            r["unlimited"] = unlimited
+            r["valid"] = bool((unlimited or r["used"] < r["max_uses"]) and r["expires_ts"] > now)
             r["left_h"] = max(0.0, round((r["expires_ts"] - now) / 3600.0, 1))
+            r["left_d"] = max(0.0, round((r["expires_ts"] - now) / 86400.0, 1))
         if active_only:
             rows = [r for r in rows if r["valid"]]
         return rows
@@ -231,7 +235,7 @@ class Profiles:
         now = time.time()
         if inv["expires_ts"] <= now:
             return False, "код истёк"
-        if inv["used"] >= inv["max_uses"]:
+        if int(inv["max_uses"] or 0) > 0 and inv["used"] >= inv["max_uses"]:
             return False, "код уже использован"
         row = self.get(telegram_id)
         if row is None:
