@@ -58,7 +58,7 @@ Base: `https://portal-market.com/partners`
 | Paid | 5 req/s | 50 GRAM |
 | Paid | 20 req/s | 100 GRAM |
 
-Write-доступ по умолчанию выключен и включается **через 24 часа** после включения в приложении; read-only ключ на запись отдаёт `403 PARTNER_READ_ONLY`.
+**Ключ и write-доступ (цитата из docs.portals.tg/llms-full.txt, 31.12.2026):** ключ выдаётся автоматически при первом открытии страницы Partner API в mini app (profile menu → Partner API, https://t.me/portals/market?startapp=to_partnerapi), один на Telegram-пользователя, полный ключ показывается один раз; перевыпуск мгновенно убивает старый. **Новый ключ умеет только читать** (`GET`); остальные методы → `403 PARTNER_READ_ONLY`. Чтобы покупать/продавать/ставить офферы/выводить, включите write-доступ на странице Partner API: он **начинает работать через 24 часа** после включения (бот пришлёт сообщение с точным временем); выключение действует сразу; перевыпуск ключа сохраняет настройку. Free-план (1 req/s) — для аккаунтов: старше 7 дней, было рыночное/кошелёк-действие за 14 дней (покупка, продажа, листинг, оффер, депозит или вывод), баланс Portals ≥ 10 GRAM (замороженные под офферы включены); страница Partner API показывает выполнение условий; пока условия не выполнены — `403 PARTNER_FREE_PLAN_CONDITIONS`; после выполнения free-план активируется и ключ работает в течение ~30 секунд (если условия перестали выполняться — перестаёт за ~2 минуты). Платные планы без условий. Портал никогда не спрашивает ключ — не пересылайте его в чат.
 
 **Эндпоинты (по docs.portals.tg):**
 
@@ -69,7 +69,7 @@ Write-доступ по умолчанию выключен и включает�
 - **Offers на конкретный подарок:** `POST /offers/` (`{"offer":{"nft_id":"…","offer_price":"8.26","expiration_days":1}}`; сумма от 0.5 до 100000 GRAM, ≤2 знаков, ниже цены листинга; 0.01 GRAM сбор; средства замораживаются), `GET /offers/nft/{nft_id}`, `GET /offers/placed`, `GET /offers/received`, `PATCH /offers/{offer_id}`, `POST /offers/{offer_id}/accept`, `POST /offers/{offer_id}/cancel`, `POST /offers/{offer_id}/reject`
 - **Arena:** `POST /arena/bet`, `GET /arena/inventory`, `GET /arena/state`
 
-Клиент в проекте: `giftflip/portals_partner.py`; live-исполнитель (dry-run по умолчанию): `giftflip/live.py`.
+Клиент в проекте: `giftflip/portals_partner.py`; live-исполнитель (dry-run по умолчанию): `giftflip/live.py`; read-only проверка ключа (`GET`-эндпоинты, без сделок): `research/partner_check.py`.
 
 **Проверка доступа без ключа (31.12.2026, `research/probe_partner_auth.py`):** все торговые пути (`GET /wallet`, `/offers/placed`, `/nfts/owned`, `POST /offers/`, `POST /collection-offers/`, `POST /nfts`, `POST /nfts/{id}/list`, `POST /nfts/{id}/unlist`) без ключа отвечают **401** `{"message":"auth sign is invalid due to split length"}` — эндпоинты существуют и требуют Partner-ключ. Cloudflare перед `portal-market.com` блокирует не-браузерный User-Agent (403 error 1010), поэтому `portals_partner.py` шлёт те же браузерные заголовки (`origin`/`referer`/UA), что и `portals.py`.
 
