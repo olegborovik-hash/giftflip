@@ -88,7 +88,7 @@ def _iso_ts(value) -> float | None:
 @dataclass
 class Config:
     collections: int = 12
-    interval: float = 10.0
+    interval: float = 6.0
     fast_fill: bool = True  # immediate re-check of top fresh signals within the same poll
     fast_fill_max: int = 3
     min_profit: float = 1.0  # quality filter: expected net >= 1.0 GRAM (research/optimize_filters.py)
@@ -99,7 +99,7 @@ class Config:
     metrics_every: int = 12
     fee: float = 0.02
     offer_fee: float = 0.01
-    pairs_sample: int = 4
+    pairs_sample: int = 2
     pairs_pool: int = 8
     pair_ttl: float = 900.0
     hazard_haircut: float = 0.5  # share of floor-zone disappearances treated as sales (rest = delists/withdrawals)
@@ -613,12 +613,17 @@ class Engine:
                     (price, now, nid),
                 )
 
-        # 6. mark missing lots gone (verify by ids)
-        active_prev = {
-            r["nft_id"] for r in self._con.execute(
-                "SELECT nft_id FROM lots WHERE last_seen_ts < ? AND gone_ts IS NULL", (now - 0.001,)
-            )
-        }
+        # 6. mark missing lots gone (verify by ids): only lots from the PREVIOUS snapshot that are
+        # not in the current snapshot are re-checked. This prevents re-verifying thousands of
+        # stale lots every poll (the lots table grows over hours -> polls stay fast).
+        if prev_ts:
+            active_prev = {
+                r["nft_id"] for r in self._con.execute(
+                    "SELECT nft_id FROM lots WHERE last_seen_ts = ? AND gone_ts IS NULL", (prev_ts,)
+                )
+            }
+        else:
+            active_prev = set()
         missing = sorted(active_prev - seen_ids)
         for i in range(0, len(missing), 50):
             batch = missing[i : i + 50]
@@ -638,9 +643,11 @@ class Engine:
                         (now, str((r or {}).get("status") or "missing"), nid),
                     )
                 else:
+                    # still listed but fell out of the snapshot: refresh price only, keep last_seen_ts
+                    # (so it is not re-verified on every next poll)
                     self._con.execute(
-                        "UPDATE lots SET last_seen_ts=?, price=?, gone_ts=NULL, last_status='listed' WHERE nft_id=?",
-                        (now, float(r.get("price") or 0), nid),
+                        "UPDATE lots SET price=?, gone_ts=NULL, last_status='listed' WHERE nft_id=?",
+                        (float(r.get("price") or 0), nid),
                     )
 
         # 6b. track fate of F2 target lots (the ask we plan to sell against)
@@ -674,6 +681,10 @@ class Engine:
                 )
             elif row["gone_ts"] is None and row["last_status"] is None:
                 self._con.execute("UPDATE target_lots SET last_seen_ts=? WHERE nft_id=?", (now, tid))
+        # target fate is analytics: checking all active targets every poll is expensive
+        # (hundreds of lots -> several search_by_ids batches, ~10s at 1 req/s) -> every 5th poll
+        if self.poll_count % 5 != 0:
+            return
         active = [
             r["nft_id"] for r in self._con.execute("SELECT nft_id FROM target_lots WHERE gone_ts IS NULL")
         ]

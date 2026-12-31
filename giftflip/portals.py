@@ -40,7 +40,9 @@ class PortalsError(RuntimeError):
 class PortalsPublic:
     """Read-only client with per-path throttling (limits differ by endpoint)."""
 
-    def __init__(self, delay: float = 0.55, timeout: float = 25.0):
+    # delay=1.0 (1 req/s) is empirically FASTER than 0.55 (1.8 req/s): at 0.55 the API answers
+    # with a 429 storm + retry sleeps (12 parallel searches: 42.9s vs 15.5s at 1.0).
+    def __init__(self, delay: float = 1.0, timeout: float = 25.0):
         self.delay = delay
         self.timeout = timeout
         self._last: dict[str, float] = {}

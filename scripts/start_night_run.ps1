@@ -6,7 +6,7 @@ param(
     [string]$Log = "data\night_run.log",
     [string]$Capitals = "50",
     [int]$WebappPort = 8787,
-    [int]$Interval = 10,
+    [int]$Interval = 6,
     [int]$NotifyInterval = 120
 )
 $root = Split-Path $PSScriptRoot -Parent
@@ -22,7 +22,7 @@ $argList = @(
     "--min-profit", "1.0",
     "--min-sales", "150",
     "--min-turnover", "0.10",
-    "--pairs-sample", "4",
+    "--pairs-sample", "2",
     "--pairs-pool", "8",
     "--pair-ttl", "900",
     "--max-gap-ratio", "1.5",
