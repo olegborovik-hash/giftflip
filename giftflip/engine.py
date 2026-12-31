@@ -87,7 +87,9 @@ def _iso_ts(value) -> float | None:
 @dataclass
 class Config:
     collections: int = 12
-    interval: float = 60.0
+    interval: float = 30.0
+    fast_fill: bool = True  # immediate re-check of top fresh signals within the same poll
+    fast_fill_max: int = 3
     min_profit: float = 0.30
     min_sales_24h: int = 150
     min_turnover: float = 0.10
@@ -473,6 +475,60 @@ class Engine:
                  sig["turnover"], sig["sales_24h"], sig["source"], sig.get("target_nft_id")),
             )
         self.last_new_signals = new_signals
+
+        # 3b. fast confirm: immediately re-check the top fresh signals in this same poll.
+        # A real bot reacts within seconds, so it may fill a signal right after detecting it
+        # instead of waiting for the next poll (speeds up reaction, mirrors a fast sniper).
+        if cfg.fast_fill and new_signals:
+            fn_nft = getattr(self.client, "nft", None)
+            if fn_nft is not None:
+                fresh = sorted(new_signals, key=lambda x: -x["expected_net"])[: max(0, cfg.fast_fill_max)]
+                for sig in fresh:
+                    row = self._con.execute(
+                        "SELECT id FROM signals WHERE nft_id=? AND entry=? AND status='pending' ORDER BY id DESC LIMIT 1",
+                        (sig["nft_id"], sig["entry"]),
+                    ).fetchone()
+                    if not row:
+                        continue
+                    sid = row["id"]
+                    try:
+                        it = fn_nft(sig["nft_id"])
+                    except Exception as exc:  # noqa: BLE001
+                        self._event("warn", f"fast confirm failed: {exc}")
+                        continue
+                    if not it or it.get("status") not in (None, "listed"):
+                        self._con.execute(
+                            "UPDATE signals SET status='missed', resolved_ts=?, reason='gone' WHERE id=?", (now, sid)
+                        )
+                        continue
+                    try:
+                        cur = float(it.get("price") or 0)
+                    except (TypeError, ValueError):
+                        cur = 0.0
+                    if cur <= 0 or cur > sig["entry"] + 0.011:
+                        self._con.execute(
+                            "UPDATE signals SET status='missed', resolved_ts=?, reason=? WHERE id=?",
+                            (now, f"price_up {sig['entry']}->{cur}", sid),
+                        )
+                        continue
+                    exp_new = sig["exit_ask"] * (1 - cfg.fee) - cur
+                    if exp_new < cfg.min_profit:
+                        self._con.execute(
+                            "UPDATE signals SET status='missed', resolved_ts=?, reason=? WHERE id=?",
+                            (now, f"price_up {sig['entry']}->{cur}", sid),
+                        )
+                        continue
+                    s2 = dict(sig)
+                    s2["id"] = sid
+                    s2["entry"] = cur
+                    s2["expected_net"] = exp_new
+                    if abs(cur - sig["entry"]) > 0.005:
+                        self._con.execute(
+                            "UPDATE signals SET entry=?, expected_net=?, discount_pct=? WHERE id=?",
+                            (cur, exp_new, (1 - cur / (sig["exit_ask"] + 0.01)) * 100, sid),
+                        )
+                    self._open_trade(s2, now)
+                    self._con.execute("UPDATE signals SET status='filled', resolved_ts=? WHERE id=?", (now, sid))
 
         # 4. resolve pending signals from previous polls (did the bot manage to buy?)
         pending = [dict(r) for r in self._con.execute("SELECT * FROM signals WHERE status='pending' AND ts < ?", (now - 1,))]

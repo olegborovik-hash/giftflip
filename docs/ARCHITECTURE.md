@@ -62,6 +62,9 @@
    - `pair_gap`: в книге пары (книга обогащается через `pair_listings` для `pairs_sample` самых дешёвых пар из пула `pairs_pool`, кэш `pair_ttl` с, ротация окна по опросам) `F2 > F1`: покупка по `F1`, цель `exit_ask = F2 − 0.01`.
    - `expected_net = exit_ask × (1 − fee) − entry`; проходят только сигналы с `expected_net ≥ min_profit`, `exit_ask ≤ entry × max_gap_ratio`, `exit_ask ≤ vwap_24h × max_exit_to_vwap`, `sales_24h ≥ min_sales_24h`, `turnover = sales_24h / listed ≥ min_turnover`, и не существующие за 6 ч (`_signal_exists`).
    - Внутри одного опроса дубли по `nft_id` отбрасываются (`seen_new`).
+   - **Fast confirm (`fast_fill`, `fast_fill_max=3`)**: топ-свежие сигналы сразу перепроверяются
+     `GET /nfts/{id}` в том же опросе — если лот ещё продаётся по цене ≤ входа, paper-вход
+     открывается немедленно, иначе `missed(gone/price_up)`. Интервал опроса по умолчанию 30 с.
 4. **Резолв pending-сигналов** (только `ts < now − 1`, т.е. из прошлых опросов): если по `nft_id` уже есть сделка → `missed(dup)`; если лот исчез → `missed(gone)`; если цена выросла выше `entry + 0.011` → `missed(price_up ...)`; если всё ещё ≤ `entry + 0.011` → paper-fill по текущей цене (при снижении цены — по лучшей, `entry`/`expected_net` обновляются; если `expected_net < min_profit` → `missed(price_up)`), `_open_trade`, статус `filled`.
 5. **Лоты** (`lots`): upsert по `nft_id` (`first_seen_ts`, `last_seen_ts`, `price`, `listed_at_ts`, `floor_at_first`, `last_status`).
 6. **Пропавшие лоты**: активные в прошлом опросе, но не замеченные сейчас, перепроверяются `search_by_ids` батчами по 50; если статус не `listed`/`None` → `gone_ts`, `last_status` (`unlisted` / `withdrawn` / `giveaway_locked` / `missing`).

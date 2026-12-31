@@ -8,7 +8,7 @@ from giftflip.webapp import collect_state, start_webapp
 
 shutil.copy("data/giftflip_bot_night.db", "data/_ui_test.db")
 e = Engine("data/_ui_test.db", Config(collections=12))
-for key in ("menu", "status", "report", "now", "positions", "top", "collections", "signals", "stress", "closed", "reality", "live", "errors", "profile", "help", "refresh", "unknown"):
+for key in ("menu", "status", "report", "now", "positions", "top", "collections", "signals", "stress", "closed", "reality", "live", "errors", "profile", "guide", "help", "refresh", "unknown"):
     text, kb = ui.render(e, key)
     assert kb and "inline_keyboard" in kb, key
     assert 0 < len(text) <= 4096, (key, len(text))
@@ -39,7 +39,10 @@ live_txt, _ = ui.render(e, "live")
 assert "Live-пилот" in live_txt and "Ключ Partner API" in live_txt and "24 ч" in live_txt
 err_txt, _ = ui.render(e, "errors")
 assert "Ошибки и сводка" in err_txt and "За 24ч" in err_txt
-print("views now/live/errors ok: lens", len(now_txt), len(live_txt), len(err_txt))
+guide_txt, _ = ui.render(e, "guide")
+assert "Как читать GiftFlip" in guide_txt and "realized" in guide_txt and "paper-режим" in guide_txt
+assert len(guide_txt) <= 4096, len(guide_txt)
+print("views now/live/errors/guide ok: lens", len(now_txt), len(live_txt), len(err_txt), len(guide_txt))
 assert e.stats().get("last24h") and "realized" in e.stats()["last24h"]
 
 st = collect_state("data/giftflip_bot_night.db")

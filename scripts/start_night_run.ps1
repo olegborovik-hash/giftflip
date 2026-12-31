@@ -5,7 +5,9 @@ param(
     [string]$Db = "data\giftflip_bot_night.db",
     [string]$Log = "data\night_run.log",
     [string]$Capitals = "50",
-    [int]$WebappPort = 8787
+    [int]$WebappPort = 8787,
+    [int]$Interval = 30,
+    [int]$NotifyInterval = 300
 )
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -13,7 +15,8 @@ $py = (Get-Command python).Source
 $argList = @(
     "-m", "giftflip.runner",
     "--minutes", "$Minutes",
-    "--interval", "60",
+    "--interval", "$Interval",
+    "--notify-interval", "$NotifyInterval",
     "--collections", "12",
     "--digest-min", "60",
     "--min-profit", "0.3",

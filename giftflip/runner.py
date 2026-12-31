@@ -37,11 +37,12 @@ VIEW_CMDS = {
     "start": "menu", "menu": "menu", "status": "status", "report": "report",
     "now": "now", "positions": "positions", "top": "top", "collections": "collections",
     "signals": "signals", "stress": "stress", "trades": "closed", "closed": "closed",
-    "reality": "reality", "live": "live", "errors": "errors", "profile": "profile", "help": "help",
+    "reality": "reality", "live": "live", "errors": "errors", "profile": "profile",
+    "guide": "guide", "help": "help",
 }
 CALLBACK_KEYS = {
     "menu", "status", "report", "now", "positions", "top", "collections", "signals",
-    "stress", "closed", "reality", "live", "errors", "profile", "help", "refresh",
+    "stress", "closed", "reality", "live", "errors", "profile", "guide", "help", "refresh",
 }
 
 
@@ -158,6 +159,7 @@ def register_commands(bot: TgBot) -> None:
         {"command": "live", "description": "Готовность live-пилота (Partner API)"},
         {"command": "errors", "description": "Ошибки и сводка за 24 часа"},
         {"command": "profile", "description": "Профиль и доступ"},
+        {"command": "guide", "description": "Как читать бота — простое объяснение"},
         {"command": "users", "description": "Профили пользователей (владелец)"},
         {"command": "export", "description": "Экспорт CSV сделок и отчёта файлом"},
         {"command": "help", "description": "Справка"},
@@ -250,7 +252,7 @@ def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="giftflip.runner")
     parser.add_argument("--minutes", type=float, default=110.0)
-    parser.add_argument("--interval", type=float, default=60.0)
+    parser.add_argument("--interval", type=float, default=30.0)
     parser.add_argument("--collections", type=int, default=12)
     parser.add_argument("--min-profit", type=float, default=0.30)
     parser.add_argument("--min-sales", type=int, default=150)
@@ -269,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--webapp-port", type=int, default=8787, help="local dashboard port (0 = off)")
     parser.add_argument("--webapp-key", default="", help="optional access key for /api/state (?k=...)")
     parser.add_argument("--webapp-public-url", default="", help="HTTPS URL for the Telegram Mini App menu button")
-    parser.add_argument("--notify-interval", type=float, default=600.0, help="min seconds between trade notifications")
+    parser.add_argument("--notify-interval", type=float, default=300.0, help="min seconds between trade notifications")
     parser.add_argument("--owner-id", type=int, default=0,
                         help="Telegram id of the owner (default: env GIFTFLIP_OWNER_ID / data/owner.json / bot_chats.json)")
     parser.add_argument("--profiles-db", default="", help="path to profiles SQLite (default: data/profiles.db)")
@@ -400,8 +402,10 @@ def main(argv: list[str] | None = None) -> int:
                     profiles.log_event("blocked", f"message from {chat_id}")
                     bot.send(
                         chat_id,
-                        "🔒 <b>GiftFlip Monitor</b> — закрытый режим.\n"
-                        "Доступ только у владельца. Заявка сохранена: владелец может открыть доступ.",
+                        "🔒 <b>GiftFlip Monitor</b> — закрытый бот-помощник для флипа подарков Portals.\n\n"
+                        "Бот следит за ценами, подсказывает выгодные лоты и ведёт статистику. "
+                        "Сейчас доступ только по приглашению владельца — ваша заявка сохранена, "
+                        "владелец может открыть доступ.",
                         parse_mode="HTML",
                     )
                 elif cmd == "/start":
