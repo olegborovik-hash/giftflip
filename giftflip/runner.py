@@ -261,6 +261,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pair-ttl", type=float, default=900.0)
     parser.add_argument("--max-gap-ratio", type=float, default=1.5)
     parser.add_argument("--max-exit-to-vwap", type=float, default=1.5)
+    parser.add_argument("--hazard-mult", type=float, default=1.6,
+                        help="lambda calibration multiplier (see research/calibrate_lambda.py)")
     parser.add_argument("--digest-min", type=float, default=30.0)
     parser.add_argument("--capitals", default="100,250,500,1000,2000,5000")
     parser.add_argument("--db", default=str(DATA_DIR / "giftflip_bot.db"))
@@ -287,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
         pair_ttl=args.pair_ttl,
         max_gap_ratio=args.max_gap_ratio,
         max_exit_to_vwap=args.max_exit_to_vwap,
+        hazard_mult=args.hazard_mult,
     )
     (Path(args.db).parent).mkdir(parents=True, exist_ok=True)
     engine = Engine(args.db, cfg)

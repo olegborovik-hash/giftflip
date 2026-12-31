@@ -97,6 +97,7 @@ class Config:
     pairs_pool: int = 8
     pair_ttl: float = 900.0
     hazard_haircut: float = 0.5  # share of floor-zone disappearances treated as sales (rest = delists/withdrawals)
+    hazard_mult: float = 1.6  # λ calibration vs reality (research/calibrate_lambda.py: unlisted-proxy ×1.63 on 1h+6h)
     max_gap_ratio: float = 1.5  # ignore "too good" exits: exit_ask must be <= entry * max_gap_ratio
     max_exit_to_vwap: float = 1.5  # exit_ask must be <= VWAP(24h, real sales) * this
 
@@ -592,12 +593,12 @@ class Engine:
             if r["gone_ts"]:
                 events += 1
         if events >= 3 and lot_hours > 0.5:
-            return max(0.01, (events / lot_hours) * self.cfg.hazard_haircut)
+            return max(0.01, (events / lot_hours) * self.cfg.hazard_haircut * self.cfg.hazard_mult)
         col = self._con.execute("SELECT sales_24h, listed FROM collections WHERE id=?", (collection_id,)).fetchone()
         if col and col["listed"]:
             turnover = min(0.95, col["sales_24h"] / col["listed"])
-            # average listing hazard x3 (floor-zone lots sell faster than average)
-            return max(0.01, -math.log(1 - turnover) / 24.0 * 3.0)
+            # average listing hazard x3 (floor-zone lots sell faster than average) x calibration
+            return max(0.01, -math.log(1 - turnover) / 24.0 * 3.0 * self.cfg.hazard_mult)
         return 0.05
 
     def _open_trade(self, sig: dict, now: float) -> None:
