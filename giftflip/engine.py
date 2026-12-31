@@ -375,7 +375,11 @@ class Engine:
                 "sales_24h": int(col.get("sales_24h_count") or 0), "source": "pair_gap",
             })
 
+        seen_new: set[str] = set()
         for sig in new_signals:
+            if sig["nft_id"] in seen_new:
+                continue
+            seen_new.add(sig["nft_id"])
             self._con.execute(
                 "INSERT INTO signals(ts,collection_id,collection,model,backdrop,nft_id,entry,exit_ask,"
                 "expected_net,discount_pct,pair_depth,turnover,sales_24h,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -388,6 +392,11 @@ class Engine:
         # 4. resolve pending signals from previous polls (did the bot manage to buy?)
         pending = [dict(r) for r in self._con.execute("SELECT * FROM signals WHERE status='pending' AND ts < ?", (now - 1,))]
         for s in pending:
+            if self._con.execute("SELECT 1 FROM trades WHERE nft_id=? LIMIT 1", (s["nft_id"],)).fetchone():
+                self._con.execute(
+                    "UPDATE signals SET status='missed', resolved_ts=?, reason='dup' WHERE id=?", (now, s["id"])
+                )
+                continue
             it = current_items.get(s["nft_id"])
             if it is None:
                 self._con.execute(

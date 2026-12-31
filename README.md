@@ -139,6 +139,8 @@ Telegram-бот: `@giftflip_monitor_bot` — команды `/menu`, `/status`, 
 
 ## Документация
 
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — модули, поток данных опроса, таблицы SQLite,
+  инварианты (VWAP-фильтр, `max_gap_ratio`, haircut λ, paper-выход, портфель).
 - [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) — все API (Portals public/Partner, MRKT,
   Tonnel (закрыт!), GetGems (платный API), Fragment, Telegram, GiftSniper), лимиты, статусы.
 - [`docs/DIALOGUE_LOG.md`](docs/DIALOGUE_LOG.md) — журнал диалога и решений от идеи до результата.

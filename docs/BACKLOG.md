@@ -21,11 +21,13 @@
 - [x] 4. **`/export` в боте** (сделано 31.12 03:18). `TgBot.send_document` (multipart),
   `build_trades_csv()` (CSV всех paper-сделок), `/export` шлёт `giftflip_trades.csv` и
   `giftflip_report.txt`; команда зарегистрирована в setMyCommands и HELP.
-- [ ] 5. **Юнит-тест движка (оффлайн).** `research/test_engine_unit.py` с фейковым клиентом:
-  сигнал → fill (в т.ч. при снижении цены) → missed(gone) → закрытие по расписанию →
-  `portfolio_state`; без сети.
-- [ ] 6. **`docs/ARCHITECTURE.md`.** Схема модулей, поток данных, таблицы SQLite, инварианты
-  (почему VWAP-фильтр, haircut, max_gap_ratio); ссылка из README.
+- [x] 5. **Юнит-тест движка (оффлайн)** (сделано 31.12 05:19). `research/test_engine_unit.py` с
+  фейковым клиентом: pair_gap → fill, дедуп в одном опросе, снижение цены (fill по 9.7),
+  missed(gone), закрытие по расписанию (pnl = 11.99×0.98−10), dup-guard, `portfolio_state`;
+  без сети. Заодно в движке: дедуп `seen_new` в опросе и `missed(dup)` в резолвере.
+- [x] 6. **`docs/ARCHITECTURE.md`** (сделано 31.12 05:20). Схема модулей, поток данных опроса,
+  таблицы SQLite, инварианты (VWAP-фильтр, `max_gap_ratio`, haircut λ, paper-выход, портфель);
+  ссылка из README, файл в `verify_all`/`publish_github`.
 - [ ] 7. **Stress: расширить.** Сценарий «выше издержки» (fee 3% + вывод 0.6 GRAM при
   зависании) и/или компактное отображение в `/stress`; тест.
 - [ ] 8. **Дашборд: UX таблиц.** Клиентская сортировка/фильтр, подсветка плюс/минус,

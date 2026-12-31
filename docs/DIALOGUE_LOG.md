@@ -315,3 +315,14 @@ open_marked_down/open_in_minus/worst_open; `/export` — `TgBot.send_document` (
 Research-обзор: EasyGiftNews без изменений (промо-капсулы). Раннер перезапущен (pid 8352,
 408 мин → до ~10:05); тесты (`test_ui` с export/breakdown, `test_live`, `verify_all`) — OK;
 документы и GitHub обновлены.
+
+**Ночной марафон, 31.12 05:15 (автономный запуск):** состояние — polls 257, signals 309,
+trades 270 (146 откр., 124 закр., realized +163.58), 0 ошибок; раннер и туннель живы.
+Reality-check (05:22, 271 сделка): исчезло 219/271 (80.8%), unlisted 134 / withdrawn 57 /
+giveaway 26 / missing 2; медиана 0.28ч; 1ч факт 67.9% (163/240) vs модель 18%, 6ч 97.6% vs 70%;
+mark<цели 1/146, в минусе 0; exit/VWAP медиана 0.95 (выше VWAP 51/144); закрытые exit/target 1.0.
+Реализованы пункты бэклога 5 и 6: `research/test_engine_unit.py` (оффлайн-тест движка:
+pair_gap → fill → снижение цены → missed(gone) → закрытие → dup-guard → портфель; зелёный),
+в движке добавлены дедуп сигналов внутри опроса (`seen_new`) и `missed(dup)` в резолвере;
+`docs/ARCHITECTURE.md` (модули, поток данных, таблицы SQLite, инварианты) + ссылка в README.
+Research-обзор: EasyGiftNews — только промо-капсулы, новостей маркетплейсов/API нет.
