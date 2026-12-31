@@ -114,6 +114,21 @@
   не продажи); на реалистичных допущениях EV отрицательный. Нужны калибровка λ/haircut (бэклог
   11–12) и live-пилот 50 GRAM через Portals Partner API. Полный отчёт: `docs/results/night_report.md`.
 
+### Курс, live-старт и Partner API (обновление 31.12 12:30)
+
+- Курс Portals `/market/config` (31.12 09:16 UTC = 12:16 MSK): `usd_course = 0.697948` $/GRAM, `rub_course = 57.93` ₽/GRAM.
+  **5000 ₽ ≈ 86.3 GRAM ≈ $60.2**; 50 GRAM ≈ 2896 ₽ ≈ $34.9. Прибыль в интерфейсе — в USD (GRAM в скобках).
+- `research/probe_partner_auth.py`: без ключа все торговые пути Partner API (`/wallet`, `/offers/placed`,
+  `/nfts/owned`, `POST /offers/`, `POST /collection-offers/`, `POST /nfts`, `POST /nfts/{id}/list`,
+  `/unlist`) → **401** `auth sign is invalid due to split length` — эндпоинты существуют, нужен ключ.
+  Cloudflare блокирует не-браузерный UA (403 error 1010) → в `portals_partner.py` браузерные заголовки.
+- Условия бесплатного Partner API: аккаунт >7 дней, рыночное/кошелёк-действие за 14 дней, баланс
+  ≥10 GRAM; write-доступ включается через 24 ч после включения в mini app. Live-старт: ключ в env
+  `PORTALS_PARTNER_TOKEN` / `.secrets/portals_partner_token.txt`, затем `python -m giftflip.live
+  --candidates ... --max-budget 50` (dry-run), и только потом `--live --confirm`.
+- Деньги пользователя не хранятся в боте: пополнение на аккаунт Portals; для мульти-профиля каждый
+  подключает свой ключ (non-custodial). Бот сейчас в закрытом режиме (только владелец).
+
 ## Открытые вопросы (исследовать)
 
 1. **Реальная цена исполнения на выходе**: продаются ли лоты по целевой цене F2 или надо

@@ -356,3 +356,29 @@ Reality-check: исчезло 282/356 (79.2%) — unlisted 177, withdrawn 67, gi
 Собраны `docs/results/night_report.md` (+ night_report.txt, night_stress.txt, night_reality.txt,
 night_analysis.txt), обновлены таблица README, RESEARCH_NOTES, verify_all (проверка night БД и
 отчёта); GitHub обновлён.
+
+**31.12 12:25–12:45 (запрос пользователя):** «если сегодня закидываю 5000р — можем начинать?;
+можно ли закидывать боту, мульти-профиль, а сейчас доступ только для меня; ещё круче интерфейс
+в мини-апп и боте; проверить, может ли кидать оферы/покупать; прибыль в долларах, т.к. грам падает».
+Ответ/реализация: (1) Курс из `/market/config` (31.12 09:16 UTC): $0.697948/GRAM, 57.93 ₽/GRAM →
+5000 ₽ ≈ 86.3 GRAM ≈ $60.2; 50 GRAM ≈ 2896 ₽ ≈ $34.9. Live-старт возможен после: Partner API ключ
+из mini app Portals (включить write, активация 24 ч; free-план: аккаунт >7 дней, действие за 14
+дней, баланс ≥10 GRAM), ключ в env `PORTALS_PARTNER_TOKEN`/`.secrets/portals_partner_token.txt`,
+сначала dry-run `python -m giftflip.live`, затем `--live --confirm` (без отдельного подтверждения
+реальных сделок нет). Деньги — на аккаунт Portals, а не «в бота». (2) `giftflip/profiles.py` +
+`data/profiles.db`/`owner.json`: закрытый owner-only доступ (владелец 8399162674 из bot_chats),
+новые пользователи → pending + вежливый отказ, не в рассылке; команды владельца `/users`,
+`/allow <id>`, `/deny <id>`, `/budget <id> <GRAM>`, `/profile`; мульти-профиль заложен
+(non-custodial: свой ключ у каждого). (3) USD везде: `engine._update_rates()` (кэш 300 с в meta),
+`gram_usd/gram_rub` и `*_usd` в `stats()`, `report_text()`, ui._both (`+$194.52 (+278.71 GRAM)`),
+дашборд KPI/портфели/equity/стресс/закрытые в USD. (4) UI: бот — профиль, новая навигация, HELP;
+мини-апп — редизайн (sticky-навигация по разделам, USD-KPI, таблица закрытых сделок, курс/владелец
+в шапке, сортировка/фильтры/скролл сохранены). (5) Проверка Partner API
+`research/probe_partner_auth.py`: без ключа все торговые пути → 401 (`auth sign is invalid due to
+split length`) — офферы (`POST /offers/`, `/collection-offers/`) и покупка (`POST /nfts`, до 50 шт.),
+листинг/анлист/вывод существуют и требуют ключ; найден и исправлен баг Cloudflare (403 error 1010
+на не-браузерный UA) в `portals_partner.py`. Тесты: `test_profiles.py` (новый), `test_ui.py`
+(USD/профиль/закрытые/маркеры), `test_live`, `test_notify`, `test_stress`, `test_engine_unit`,
+`verify_all` — OK. Дашборд перезапущен standalone на ночной БД (pid 19228); бот запущен в paper-режиме
+на новой БД `data/giftflip_bot_day.db` (pid 58048, 200 мин, порт 8787 off) с новым кодом и
+owner-only доступом. GitHub обновлён.

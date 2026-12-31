@@ -39,7 +39,8 @@ log("=" * 90)
 # 1. modules import
 for mod in ("giftflip.portals", "giftflip.portals_partner", "giftflip.scanner", "giftflip.planner",
             "giftflip.watch", "giftflip.engine", "giftflip.stress", "giftflip.reality", "giftflip.runner",
-            "giftflip.live", "giftflip.ui", "giftflip.webapp", "giftflip.tunnel", "giftflip.bot"):
+            "giftflip.live", "giftflip.ui", "giftflip.webapp", "giftflip.tunnel", "giftflip.bot",
+            "giftflip.profiles"):
     try:
         importlib.import_module(mod)
         check(f"import {mod}", True)
@@ -115,7 +116,8 @@ required = [
     "docs/results/night_report.md", "docs/results/night_report.txt", "docs/results/night_stress.txt",
     "docs/results/night_reality.txt", "docs/results/night_analysis.txt",
     "data/giftflip_bot_night.db", "data/report-20261231-070429.txt",
-    "research/test_engine_unit.py", "research/test_stress.py",
+    "research/test_engine_unit.py", "research/test_stress.py", "research/test_profiles.py",
+    "research/probe_partner_auth.py", "giftflip/profiles.py",
     "scripts/monitor_loop.bat", "data/giftflip_bot.db", "data/giftflip_bot_v2.db",
     "data/report-20261230-111237.txt", "data/analysis_v2.txt", "data/bot_chats.json",
     ".secrets/giftflip_bot_token.txt",

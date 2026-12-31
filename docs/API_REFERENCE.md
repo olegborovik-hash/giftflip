@@ -71,7 +71,11 @@ Write-доступ по умолчанию выключен и включает�
 
 Клиент в проекте: `giftflip/portals_partner.py`; live-исполнитель (dry-run по умолчанию): `giftflip/live.py`.
 
+**Проверка доступа без ключа (31.12.2026, `research/probe_partner_auth.py`):** все торговые пути (`GET /wallet`, `/offers/placed`, `/nfts/owned`, `POST /offers/`, `POST /collection-offers/`, `POST /nfts`, `POST /nfts/{id}/list`, `POST /nfts/{id}/unlist`) без ключа отвечают **401** `{"message":"auth sign is invalid due to split length"}` — эндпоинты существуют и требуют Partner-ключ. Cloudflare перед `portal-market.com` блокирует не-браузерный User-Agent (403 error 1010), поэтому `portals_partner.py` шлёт те же браузерные заголовки (`origin`/`referer`/UA), что и `portals.py`.
+
 **Комиссии Portals (проверено live):** продавец 2%; покупатель 0%; постановка/изменение оффера 0.01 GRAM (не возвращается); вывод подарка 0.6 GRAM; пополнение/вывод GRAM — только сетевой сбор TON. Для +0.3 GRAM на флоре 8.75 нужна скидка ≈5.6% (оффер 8.26), на флоре 16 — 3.9%, 30 — 3.0%, 100 — 2.3%.
+
+**Курсы на 31.12.2026 09:16 UTC (`GET /market/config`):** `usd_course = 0.697948` ($/GRAM), `rub_course = 57.93` (₽/GRAM) → 5000 ₽ ≈ 86.3 GRAM ≈ $60.2; 50 GRAM ≈ 2896 ₽ ≈ $34.9. Движок кэширует курсы в `meta` (`gram_usd`, `gram_rub`, `rates_updated_ts`; обновление раз в 300 с) и показывает прибыль в USD (GRAM в скобках).
 
 **Миграция схемы:** `collections.vwap_24h` (VWAP реальных продаж за 24ч) добавляется автоматически (`ALTER TABLE`) при старте движка.
 

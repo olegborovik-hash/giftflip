@@ -61,11 +61,12 @@ write-доступа).
 | `giftflip/portals.py` | Публичный клиент Portals API (без токена): коллекции, метрики, флоры, поиск лотов, проверка статусов |
 | `giftflip/scanner.py`, `planner.py` | Снимок стакана пар `(collection, model, backdrop)`, отчёт об арбитражах F1→F2, план офферов/бидов (item / collection) |
 | `giftflip/watch.py` | Paper-монитор зоны флора: новые лоты, исчезновения, возраст лотов |
-| `giftflip/engine.py` | **Paper-движок**: сигналы pair-gap и ниже прошлого флора, проверка конкуренции на следующем опросе, VWAP-фильтр реальных продаж, Exp(λ)-модель продажи, портфели капитала, maxDD, SQLite |
-| `giftflip/stress.py` | **Стресс-тест худших сценариев**: сдвиг входа, срез выхода, замедление продаж, зависшие лоты |
-| `giftflip/runner.py` | Раннер: движок + Telegram-бот (long polling) + веб-дашборд; отчёты, дайджесты |
-| `giftflip/ui.py` | HTML-карточки и инлайн-кнопки Telegram-бота |
-| `giftflip/webapp.py` + `webapp/index.html` | Локальный дашборд и JSON API (`/api/state`), поддержка Telegram.WebApp (мини-апп) |
+| `giftflip/engine.py` | **Paper-движок**: сигналы pair-gap и ниже прошлого флора, проверка конкуренции на следующем опросе, VWAP-фильтр реальных продаж, Exp(λ)-модель продажи, портфели капитала, maxDD, SQLite; кэш курса GRAM/USD/RUB из `/market/config`, USD-поля в статистике |
+| `giftflip/stress.py` | **Стресс-тест худших сценариев**: сдвиг входа, срез выхода, замедление продаж, зависшие лоты, «выше издержки» (fee 3% + вывод 0.6 GRAM) |
+| `giftflip/runner.py` | Раннер: движок + Telegram-бот (long polling) + веб-дашборд; **профили и закрытый доступ** (owner-only), уведомления, `/export`, отчёты, дайджесты |
+| `giftflip/profiles.py` | **Профили и доступ** (`data/profiles.db`, `data/owner.json`): owner-only режим, pending-заявки, `/allow` `/deny` `/budget` `/users`; мульти-профиль (у каждого свой ключ Partner API, non-custodial) |
+| `giftflip/ui.py` | HTML-карточки и инлайн-кнопки Telegram-бота; прибыль в USD (+ GRAM в скобках), профиль |
+| `giftflip/webapp.py` + `webapp/index.html` | Локальный дашборд и JSON API (`/api/state`): USD-KPI, навигация по разделам, закрытые сделки, сортировка/фильтры, поддержка Telegram.WebApp (мини-апп) |
 | `giftflip/tunnel.py` | Self-healing SSH-туннель (serveo) для мини-аппа + автообновление кнопки бота |
 | `giftflip/live.py` | Live-исполнитель Portals Partner API: **dry-run по умолчанию**, `--live --confirm`, лимиты бюджета/позиций |
 | `giftflip/portals_partner.py` | Клиент Partner API (офферы, покупка, листинг, вывод) |
@@ -99,12 +100,26 @@ python -m giftflip.webapp --db data\giftflip_bot_v2.db --port 8787
 ```
 
 Telegram-бот: `@giftflip_monitor_bot` — команды `/menu`, `/status`, `/report`,
-`/positions`, `/top`, `/collections`, `/signals`, `/stress`, `/trades`, `/help`.
+`/positions`, `/top`, `/collections`, `/signals`, `/stress`, `/trades`, `/reality`,
+`/profile`, `/export`, `/help`. Владелец: `/users`, `/allow <id>`, `/deny <id>`, `/budget <id> <GRAM>`.
 
-Веб-дашборд: **http://127.0.0.1:8787/** — KPI-карточки, портфели, открытые позиции,
-коллекции, сигналы, стресс-тест; автообновление каждые 10 с. При наличии HTTPS-URL
-(`--webapp-public-url` или `giftflip/tunnel.py`) открывается как **Telegram Mini App**
-кнопкой «Открыть GiftFlip» в чате с ботом.
+Веб-дашборд: **http://127.0.0.1:8787/** — USD-KPI, портфели, equity-график, открытые позиции
+(фильтр/сортировка), закрытые сделки, коллекции, сигналы, стресс-тест, реальность; автообновление
+каждые 10 с. При наличии HTTPS-URL (`--webapp-public-url` или `giftflip/tunnel.py`) открывается
+как **Telegram Mini App** кнопкой «Открыть GiftFlip» в чате с ботом.
+
+### Доступ, профили и USD
+
+- Бот работает в **закрытом режиме**: отвечает только владельцу (`--owner-id`, env
+  `GIFTFLIP_OWNER_ID`, `data/owner.json`; по умолчанию — единственный chat id из `data/bot_chats.json`).
+  Остальные регистрируются как `pending`, получают вежливый отказ и не добавляются в рассылку.
+- Владелец управляет доступом: `/users`, `/allow <id>`, `/deny <id>`, `/budget <id> <GRAM>`.
+  Профили хранятся в `data/profiles.db` (Telegram id, роль, статус, лимит бюджета; без ключей и средств).
+- **Мульти-профиль (план):** каждый пользователь подключает свой Portals Partner API ключ и торгует
+  со своего аккаунта — бот не хранит деньги и не смешивает балансы (non-custodial). Пополнение
+  идёт на аккаунт Portals, а не «в бота».
+- Прибыль везде в **USD** по курсу Portals (`/market/config`: `usd_course`, `rub_course`), GRAM — в скобках:
+  на 31.12.2026 1 GRAM ≈ $0.698 ≈ 57.9 ₽ → 5000 ₽ ≈ 86.3 GRAM ≈ $60.2.
 
 ---
 

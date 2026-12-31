@@ -137,6 +137,42 @@ class Engine:
     def _event(self, kind: str, text: str) -> None:
         self._con.execute("INSERT INTO events(ts,kind,text) VALUES(?,?,?)", (_ts(), kind, text))
 
+    # --- GRAM/USD and GRAM/RUB course (from /market/config) -----------------
+    def _update_rates(self, now: float) -> None:
+        """Refreshes meta gram_usd/gram_rub at most once per 300 s (best-effort)."""
+        try:
+            upd = float(self._get_meta("rates_updated_ts") or 0)
+        except ValueError:
+            upd = 0.0
+        if self._get_meta("gram_usd") and now - upd < 300:
+            return
+        fn = getattr(self.client, "market_config", None)
+        if fn is None:
+            return
+        try:
+            cfg = fn() or {}
+            usd = float(cfg.get("usd_course") or 0) or None
+            rub = float(cfg.get("rub_course") or 0) or None
+            if usd:
+                self._set_meta("gram_usd", repr(usd))
+            if rub:
+                self._set_meta("gram_rub", repr(rub))
+            self._set_meta("rates_updated_ts", repr(now))
+        except Exception as exc:  # noqa: BLE001
+            self._event("warn", f"rates update failed: {exc}")
+
+    def rates(self) -> dict:
+        """Current GRAM/USD and GRAM/RUB course cached in meta (None if unknown)."""
+        def _num(key: str) -> float | None:
+            v = self._get_meta(key)
+            try:
+                return float(v) if v is not None else None
+            except ValueError:
+                return None
+
+        return {"gram_usd": _num("gram_usd"), "gram_rub": _num("gram_rub"),
+                "updated_ts": _num("rates_updated_ts")}
+
     # --- lifecycle --------------------------------------------------------
     def start_thread(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -178,6 +214,7 @@ class Engine:
         cfg = self.cfg
         now = _ts()
         prev_ts = self.last_poll_ts
+        self._update_rates(now)
 
         # 1. collections
         cols = self.client.collections(limit=100)
@@ -676,6 +713,15 @@ class Engine:
             else:
                 marked_pnl.append((t["mark"] or t["entry"]) * (1 - t["fee"]) - t["entry"])
         port = [self.portfolio_state(c, now) for c in self.cfg.capitals]
+        rates = self.rates()
+        usd = rates["gram_usd"]
+        if usd:
+            for p in port:
+                p["equity_usd"] = p["equity"] * usd
+                p["pnl_usd"] = (p["equity"] - p["capital"]) * usd
+                p["realized_usd"] = p["realized_pnl"] * usd
+                p["unrealized_usd"] = p["unrealized_pnl"] * usd
+                p["capital_usd"] = p["capital"] * usd
         # per collection
         per_col: dict[str, dict] = {}
         for t in trades:
@@ -724,8 +770,18 @@ class Engine:
                     "backdrop": t["backdrop"], "entry": t["entry"], "exit_ask": t["exit_ask"],
                     "mark": mark, "marked_pnl": mpnl,
                 }
+        unrealized_sum = sum_marked - realized_sum
+
+        def _usd(v):
+            return v * usd if (usd and v is not None) else None
+
         return {
             "now": now, "uptime_min": uptime_min, "polls": self.poll_count,
+            "gram_usd": usd, "gram_rub": rates["gram_rub"], "rates_updated_ts": rates["updated_ts"],
+            "realized_usd": _usd(realized_sum), "unrealized_usd": _usd(unrealized_sum),
+            "sum_marked_usd": _usd(sum_marked), "avg_expected_usd": _usd(statistics.mean(exp_nets) if exp_nets else None),
+            "avg_closed_usd": _usd(statistics.mean(pnls) if pnls else None),
+            "avg_ev24_usd": _usd(statistics.mean(ev24) if ev24 else None),
             "collections": len(self.collections), "signals": n_sig, "signals_by_status": by_status,
             "filled": filled, "missed": missed,
             "fill_rate": (filled / (filled + missed) * 100) if (filled + missed) else None,
@@ -737,7 +793,7 @@ class Engine:
             "avg_marked_pnl": statistics.mean(marked_pnl) if marked_pnl else None,
             "sum_marked_pnl": sum_marked,
             "realized_sum": realized_sum,
-            "unrealized_sum": sum_marked - realized_sum,
+            "unrealized_sum": unrealized_sum,
             "avg_ev24": statistics.mean(ev24) if ev24 else None,
             "sum_ev24": sum(ev24) if ev24 else 0.0,
             "lots_tracked": lots_tracked, "lots_gone": lots_gone,
@@ -753,7 +809,17 @@ class Engine:
         def f(v, d=2):
             return "-" if v is None else f"{v:.{d}f}"
         lines = []
+        usd = s.get("gram_usd")
+        rub = s.get("gram_rub")
+
+        def u(v, sign=False):
+            if v is None or not usd:
+                return ""
+            return (f"${v:+.2f}" if sign else f"${v:.2f}")
+
         lines.append("GIFTFLIP — PAPER-СИМУЛЯЦИЯ (реальных сделок нет)")
+        if usd:
+            lines.append(f"курс: 1 GRAM = ${usd:.4f}" + (f" = {rub:.2f} ₽" if rub else ""))
         lines.append(f"uptime: {s['uptime_min']:.0f} мин | опросов: {s['polls']} | коллекций: {s['collections']}")
         lines.append(f"Сигналы: {s['signals']} {s['signals_by_status']} | fill rate: {f(s['fill_rate'], 1)}%")
         lines.append(f"  пропуски: {s['missed_reasons']}")
@@ -762,8 +828,12 @@ class Engine:
         med_exp = f"{s['median_expected_net']:.2f}" if s['median_expected_net'] is not None else "-"
         lines.append(f"  ожидаемая прибыль на сделку: avg {avg_exp} (мед. {med_exp}) GRAM | "
                      f"EV24: {f(s['avg_ev24'])}")
-        lines.append(f"  закрытые: avg {f(s['avg_closed_pnl'])} GRAM, винрейт {f(s['win_rate'], 1)}%, сумма {f(s['realized_sum'])}")
-        lines.append(f"  открытые (бумажная оценка по цели, НЕ реализовано): {f(s['unrealized_sum'])}")
+        lines.append(f"  закрытые: avg {f(s['avg_closed_pnl'])} GRAM"
+                     + (f" ({u(s['avg_closed_usd'], True)})" if u(s.get('avg_closed_usd')) else "")
+                     + f", винрейт {f(s['win_rate'], 1)}%, сумма {f(s['realized_sum'])} GRAM"
+                     + (f" ({u(s['realized_usd'], True)})" if u(s.get('realized_usd')) else ""))
+        lines.append(f"  открытые (бумажная оценка по цели, НЕ реализовано): {f(s['unrealized_sum'])} GRAM"
+                     + (f" ({u(s['unrealized_usd'], True)})" if u(s.get('unrealized_usd')) else ""))
         lines.append(f"  лоты у флора: {s['lots_tracked']} отслежено, {s['lots_gone']} ушло")
         if s["by_source"]:
             parts = ", ".join(
@@ -779,8 +849,9 @@ class Engine:
         lines.append("")
         lines.append("Портфели по капиталу:")
         for p in s["portfolios"]:
+            usd_note = f" ({p['equity_usd']:,.2f} $)" if p.get("equity_usd") is not None else ""
             lines.append(
-                f"  {p['capital']:>7.0f} GRAM: сделок {p['trades_taken']:>2}, equity {p['equity']:.2f}, "
+                f"  {p['capital']:>7.0f} GRAM: сделок {p['trades_taken']:>2}, equity {p['equity']:.2f}{usd_note}, "
                 f"realized {p['realized_pnl']:+.2f}, open {p['open_positions']} ({p['unrealized_pnl']:+.2f}), "
                 f"maxDD {p['max_drawdown']:.2f}, return {p['return_pct']:+.2f}%"
             )
@@ -822,5 +893,5 @@ def _locked(method):
     return wrapper
 
 
-for _name in ("poll_once", "stats", "portfolio_state", "report_text", "final_report"):
+for _name in ("poll_once", "stats", "portfolio_state", "report_text", "final_report", "rates"):
     setattr(Engine, _name, _locked(getattr(Engine, _name)))

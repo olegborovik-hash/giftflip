@@ -36,11 +36,18 @@ class PortalsPartner:
         if params:
             url += "?" + urllib.parse.urlencode(params)
         data = json.dumps(body).encode("utf-8") if body is not None else None
+        # Cloudflare in front of portal-market.com rejects non-browser UAs (error 1010),
+        # so use the same browser-like headers as the public client in portals.py.
         headers = {
             "Authorization": f"partners {self._token}",
-            "accept": "application/json",
+            "accept": "application/json, text/plain, */*",
             "content-type": "application/json",
-            "user-agent": "giftflip/0.1",
+            "origin": "https://portals.tg",
+            "referer": "https://portals.tg/",
+            "user-agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            ),
         }
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:

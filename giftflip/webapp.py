@@ -49,6 +49,32 @@ def _hazard(con: sqlite3.Connection, cid: str, haircut: float = 0.5) -> float:
     return 0.05
 
 
+def _users_info(db_path: str | Path) -> dict | None:
+    """Read-only summary of data/profiles.db (owner, active/pending counts)."""
+    p = Path(db_path).parent / "profiles.db"
+    if not p.exists():
+        return None
+    try:
+        con = sqlite3.connect(str(p), timeout=5)
+        con.row_factory = sqlite3.Row
+        try:
+            rows = [dict(r) for r in con.execute("SELECT telegram_id, username, role, status FROM users")]
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001
+        return None
+    owner = next((u for u in rows if u["role"] == "owner"), None)
+    owner_name = None
+    if owner:
+        owner_name = ("@" + owner["username"]) if owner.get("username") else str(owner["telegram_id"])
+    return {
+        "total": len(rows),
+        "active": sum(1 for u in rows if u["status"] == "active"),
+        "pending": sum(1 for u in rows if u["status"] == "pending"),
+        "owner": owner_name,
+    }
+
+
 def collect_state(db_path: str | Path) -> dict:
     con = sqlite3.connect(str(db_path), timeout=10)
     con.row_factory = sqlite3.Row
@@ -112,12 +138,31 @@ def collect_state(db_path: str | Path) -> dict:
             reality_res = reality_mod.collect(db_path)
         except Exception:  # noqa: BLE001
             reality_res = None
+        meta_rows = {r["key"]: r["value"] for r in q("SELECT key, value FROM meta")}
+
+        def _meta_num(key: str):
+            try:
+                return float(meta_rows[key]) if meta_rows.get(key) is not None else None
+            except (TypeError, ValueError):
+                return None
+
+        recent_closed = sorted(closed_trades, key=lambda t: t["exit_ts"] or 0, reverse=True)[:30]
         return {
             "equity_series": equity_series,
             "stress": stress_res,
             "reality": reality_res,
             "now": time.time(),
             "last_poll_ts": last_poll["m"] if last_poll else None,
+            "rates": {"gram_usd": _meta_num("gram_usd"), "gram_rub": _meta_num("gram_rub"),
+                      "updated_ts": _meta_num("rates_updated_ts")},
+            "users": _users_info(db_path),
+            "recent_closed": [{
+                "id": t["id"], "collection": t["collection"], "model": t["model"], "backdrop": t["backdrop"],
+                "entry": t["entry"], "exit_ask": t["exit_ask"], "exit_price": t["exit_price"], "pnl": t["pnl"],
+                "opened_ts": t["opened_ts"], "exit_ts": t["exit_ts"],
+                "hold_h": round(((t["exit_ts"] or t["opened_ts"]) - t["opened_ts"]) / 3600.0, 2)
+                if t["opened_ts"] and t["exit_ts"] else None,
+            } for t in recent_closed],
             "signals": {
                 "total": total_sig, "by_status": sig_by_status, "filled": filled, "missed": missed,
                 "fill_rate": fill_rate, "missed_reasons": missed_reasons,

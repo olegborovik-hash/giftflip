@@ -8,16 +8,29 @@ from giftflip.webapp import collect_state, start_webapp
 
 shutil.copy("data/giftflip_bot_night.db", "data/_ui_test.db")
 e = Engine("data/_ui_test.db", Config(collections=12))
-for key in ("menu", "status", "report", "positions", "top", "collections", "signals", "stress", "closed", "reality", "help", "refresh", "unknown"):
+for key in ("menu", "status", "report", "positions", "top", "collections", "signals", "stress", "closed", "reality", "profile", "help", "refresh", "unknown"):
     text, kb = ui.render(e, key)
     assert kb and "inline_keyboard" in kb, key
     assert 0 < len(text) <= 4096, (key, len(text))
     print(f"{key:12} len={len(text):4d} buttons={sum(len(r) for r in kb['inline_keyboard'])}")
 print("\n--- sample: menu ---\n" + ui.render(e, "menu")[0])
 print("\n--- sample: status ---\n" + ui.render(e, "status")[0][:700])
+menu_txt = ui.render(e, "menu")[0]
+assert "+$" in menu_txt and "GRAM" in menu_txt and "1 GRAM = $" in menu_txt, menu_txt
+status_txt = ui.render(e, "status")[0]
+assert "$" in status_txt and len(status_txt) <= 4096
+print("USD primary in menu/status ok (rate", e.rates().get("gram_usd"), ")")
+prof = {"telegram_id": 8399162674, "username": "owner", "first_name": "Owner", "role": "owner",
+        "status": "active", "budget": 50.0, "created_ts": 1798700000.0, "last_seen_ts": 1798709000.0}
+users = [prof, {"telegram_id": 222, "username": "vasya", "first_name": "Vasya", "role": "user",
+                "status": "pending", "budget": 0.0}]
+ptxt, pkb = ui.render(e, "profile", {"profile": prof, "profiles": users})
+assert "Профиль" in ptxt and "owner" in ptxt and "8399162674" in ptxt and "pending" in ptxt
+assert "$" in ptxt and len(ptxt) <= 4096, len(ptxt)
+print("profile view ok (owner + users + USD), len", len(ptxt))
 st_txt, _ = ui.render(e, "stress")
-assert "Выше издержки" in st_txt and len(st_txt) <= 4096, len(st_txt)
-print("stress view: fees scenario present, len", len(st_txt))
+assert "Выше издержки" in st_txt and "$" in st_txt and len(st_txt) <= 4096, len(st_txt)
+print("stress view: fees scenario + USD present, len", len(st_txt))
 
 st = collect_state("data/giftflip_bot_night.db")
 print("\nstate keys:", sorted(st.keys()))
@@ -25,6 +38,10 @@ print("signals:", st["signals"]["total"], st["signals"]["by_status"], "fill%", s
 print("trades:", st["trades"]["total"], "open", st["trades"]["open"], "realized", round(st["trades"]["realized"], 2))
 print("portfolios:", [(p["capital"], round(p["equity"], 2)) for p in st["portfolios"]])
 print("collections:", len(st["collections"]), "open_trades:", len(st["open_trades"]))
+assert st["rates"]["gram_usd"] and st["rates"]["gram_usd"] > 0, st["rates"]
+assert len(st["recent_closed"]) > 0 and "pnl" in st["recent_closed"][0]
+assert "users" in st and "rates" in st and "recent_closed" in st
+print("rates:", st["rates"], "recent_closed:", len(st["recent_closed"]), "users:", st["users"])
 
 from giftflip.runner import build_trades_csv
 
@@ -33,16 +50,18 @@ assert n > 0 and b"collection" in csv_bytes and b"status" in csv_bytes
 print("export csv ok:", n, "rows,", len(csv_bytes), "bytes")
 txt = e.report_text(full=True)
 assert "по источникам" in txt and "открытые: mark<цели" in txt
-print("report breakdown ok")
+assert "курс: 1 GRAM = $" in txt and "$" in txt
+print("report breakdown + USD ok")
 
 srv = start_webapp("data/giftflip_bot_night.db", port=8799)
 try:
     with urllib.request.urlopen("http://127.0.0.1:8799/", timeout=10) as r:
         html = r.read().decode("utf-8")
     print("\nGET / ->", r.status, len(html), "html, has GiftFlip:", "GiftFlip Monitor" in html)
-    for marker in ("data-sort", "f-trades", "f-sigs", "sortState", "sortRows", "setInterval(tick, 10000)"):
+    for marker in ("data-sort", "f-trades", "f-sigs", "sortState", "sortRows", "moneyHTML",
+                   "setInterval(tick, 10000)", "sec-closed", "RATE"):
         assert marker in html, marker
-    print("dashboard sort/filter/auto-refresh markers ok")
+    print("dashboard sort/filter/auto-refresh/USD/closed markers ok")
     with urllib.request.urlopen("http://127.0.0.1:8799/api/state", timeout=10) as r:
         data = json.loads(r.read().decode("utf-8"))
     print("GET /api/state ->", r.status, "keys:", sorted(data.keys())[:5], "... trades:", data["trades"]["total"])

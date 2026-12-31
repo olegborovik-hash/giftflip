@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import ui
 from .engine import Config, Engine
+from .profiles import Profiles
 from .webapp import start_webapp
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,12 +37,19 @@ VIEW_CMDS = {
     "start": "menu", "menu": "menu", "status": "status", "report": "report",
     "positions": "positions", "top": "top", "collections": "collections",
     "signals": "signals", "stress": "stress", "trades": "closed", "closed": "closed",
-    "reality": "reality", "help": "help",
+    "reality": "reality", "profile": "profile", "help": "help",
 }
 CALLBACK_KEYS = {
     "menu", "status", "report", "positions", "top", "collections", "signals",
-    "stress", "closed", "reality", "help", "refresh",
+    "stress", "closed", "reality", "profile", "help", "refresh",
 }
+
+
+def view_ctx(profiles: Profiles, prof: dict | None) -> dict:
+    """Context passed to ui.render: current profile (+ user list for the owner)."""
+    if not prof:
+        return {"profile": None, "profiles": None}
+    return {"profile": prof, "profiles": profiles.list_users() if prof.get("role") == "owner" else None}
 
 
 class TgBot:
@@ -146,6 +154,8 @@ def register_commands(bot: TgBot) -> None:
         {"command": "stress", "description": "Стресс-тест (худшие сценарии)"},
         {"command": "trades", "description": "Закрытые сделки"},
         {"command": "reality", "description": "Проверка реальности сделок"},
+        {"command": "profile", "description": "Профиль и доступ"},
+        {"command": "users", "description": "Профили пользователей (владелец)"},
         {"command": "export", "description": "Экспорт CSV сделок и отчёта файлом"},
         {"command": "help", "description": "Справка"},
     ]
@@ -255,6 +265,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--webapp-key", default="", help="optional access key for /api/state (?k=...)")
     parser.add_argument("--webapp-public-url", default="", help="HTTPS URL for the Telegram Mini App menu button")
     parser.add_argument("--notify-interval", type=float, default=600.0, help="min seconds between trade notifications")
+    parser.add_argument("--owner-id", type=int, default=0,
+                        help="Telegram id of the owner (default: env GIFTFLIP_OWNER_ID / data/owner.json / bot_chats.json)")
+    parser.add_argument("--profiles-db", default="", help="path to profiles SQLite (default: data/profiles.db)")
     args = parser.parse_args(argv)
 
     capitals = tuple(float(x) for x in args.capitals.split(",") if x.strip())
@@ -282,8 +295,18 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             print(f"webapp start failed (port {args.webapp_port}): {exc}", flush=True)
 
+    profiles = Profiles(args.profiles_db or None)
+    owner_id = profiles.ensure_owner(args.owner_id or None)
+    print(f"access: owner-only (owner_id={owner_id}); profiles db: {profiles.db_path}", flush=True)
+
     bot = TgBot(load_token())
     chats = load_chats()
+    # owner-only mode: notifications and chats are restricted to allowed profiles
+    allowed = {c for c in chats if profiles.is_allowed(c)}
+    allowed.add(owner_id)
+    if allowed != chats:
+        chats = allowed
+        save_chats(chats)
     register_commands(bot)
     if args.webapp_public_url:
         url = args.webapp_public_url
@@ -318,18 +341,31 @@ def main(argv: list[str] | None = None) -> int:
                 msg = cq.get("message") or {}
                 chat_id = (msg.get("chat") or {}).get("id")
                 mid = msg.get("message_id")
-                if chat_id and chat_id not in chats:
+                user = cq.get("from") or {}
+                prof, is_new = (profiles.get_or_register(chat_id, user.get("username") or "",
+                                                         user.get("first_name") or "")
+                                if chat_id else (None, False))
+                if not chat_id or not prof or not profiles.is_allowed(chat_id):
+                    try:
+                        bot.post("answerCallbackQuery", {"callback_query_id": cqid,
+                                                         "text": "🔒 Доступ ограничен"})
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if chat_id and is_new:
+                        profiles.log_event("blocked", f"callback from {chat_id}")
+                    continue
+                if chat_id not in chats:
                     chats.add(chat_id)
                     save_chats(chats)
                 try:
                     bot.post("answerCallbackQuery", {"callback_query_id": cqid})
                 except Exception:  # noqa: BLE001
                     pass
-                if not chat_id or not mid:
+                if not mid:
                     continue
                 key = data if data in CALLBACK_KEYS else "menu"
                 try:
-                    text, kb = ui.render(engine, key)
+                    text, kb = ui.render(engine, key, view_ctx(profiles, prof))
                     try:
                         bot.post("editMessageText", {
                             "chat_id": chat_id, "message_id": mid, "text": text[:4096],
@@ -345,14 +381,76 @@ def main(argv: list[str] | None = None) -> int:
             msg = u.get("message") or {}
             chat = msg.get("chat") or {}
             chat_id = chat.get("id")
+            user = msg.get("from") or {}
             text = (msg.get("text") or "").strip()
             if not chat_id:
+                continue
+            prof, is_new = profiles.get_or_register(chat_id, user.get("username") or "",
+                                                    user.get("first_name") or "")
+            cmd = text.split()[0].split("@")[0].lower() if text else ""
+            if not profiles.is_allowed(chat_id):
+                # closed mode: register the request once, answer politely, do not add to chats
+                if is_new:
+                    profiles.log_event("blocked", f"message from {chat_id}")
+                    bot.send(
+                        chat_id,
+                        "🔒 <b>GiftFlip Monitor</b> — закрытый режим.\n"
+                        "Доступ только у владельца. Заявка сохранена: владелец может открыть доступ.",
+                        parse_mode="HTML",
+                    )
+                elif cmd == "/start":
+                    bot.send(chat_id, "🔒 Доступ ограничен. Ожидайте подтверждения владельца.")
                 continue
             if chat_id not in chats:
                 chats.add(chat_id)
                 save_chats(chats)
-            cmd = text.split()[0].split("@")[0].lower() if text else ""
             if not cmd:
+                continue
+            ctx = view_ctx(profiles, prof)
+            # --- owner-only admin commands ---
+            if cmd in ("/allow", "/deny", "/budget"):
+                if prof.get("role") != "owner":
+                    bot.send(chat_id, "⛔ Команда только для владельца.")
+                    continue
+                parts = text.split()
+                try:
+                    if cmd == "/allow" and len(parts) >= 2:
+                        target = int(parts[1])
+                        ok = profiles.set_status(target, "active")
+                        bot.send(chat_id, f"✅ Доступ открыт: <code>{target}</code>" if ok
+                                 else f"⚠️ Профиль {target} не найден.")
+                    elif cmd == "/deny" and len(parts) >= 2:
+                        target = int(parts[1])
+                        if target == owner_id:
+                            bot.send(chat_id, "⚠️ Нельзя закрыть доступ владельцу.")
+                        else:
+                            ok = profiles.set_status(target, "blocked")
+                            bot.send(chat_id, f"🚫 Доступ закрыт: <code>{target}</code>" if ok
+                                     else f"⚠️ Профиль {target} не найден.")
+                    elif cmd == "/budget" and len(parts) >= 3:
+                        target = int(parts[1])
+                        amount = float(parts[2].replace(",", "."))
+                        ok = profiles.set_budget(target, amount)
+                        bot.send(chat_id, f"💼 Бюджет <code>{target}</code>: {amount:.0f} GRAM" if ok
+                                 else f"⚠️ Профиль {target} не найден.")
+                    else:
+                        bot.send(chat_id, "Формат: /allow &lt;id&gt;, /deny &lt;id&gt;, /budget &lt;id&gt; &lt;GRAM&gt;")
+                except ValueError:
+                    bot.send(chat_id, "⚠️ Некорректный id или сумма.")
+                continue
+            if cmd == "/users":
+                if prof.get("role") != "owner":
+                    bot.send(chat_id, "⛔ Команда только для владельца.")
+                    continue
+                users = profiles.list_users()
+                lines = [f"👥 <b>Профили</b> ({len(users)})"]
+                for usr in users:
+                    uname = ("@" + usr["username"]) if usr.get("username") else ""
+                    lines.append(
+                        f"• <code>{usr['telegram_id']}</code> {ui.esc(uname)} · {ui.esc(usr['role'])} · "
+                        f"{ui.esc(usr['status'])} · {usr['budget']:.0f} G"
+                    )
+                bot.send(chat_id, "\n".join(lines))
                 continue
             if cmd == "/export":
                 try:
@@ -364,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 if key is None:
                     key = "help"
-                view_text, kb = ui.render(engine, key)
+                view_text, kb = ui.render(engine, key, ctx)
                 bot.send(chat_id, view_text, reply_markup=kb)
             except Exception as exc:  # noqa: BLE001
                 bot.send(chat_id, f"⚠️ ошибка: {exc}", parse_mode=None)
