@@ -17,6 +17,8 @@ import argparse
 import csv
 import io
 import json
+import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -42,7 +44,7 @@ VIEW_CMDS = {
 }
 CALLBACK_KEYS = {
     "menu", "status", "report", "now", "positions", "top", "collections", "signals",
-    "stress", "closed", "reality", "live", "errors", "profile", "guide", "help", "refresh",
+    "stress", "closed", "reality", "live", "errors", "profile", "guide", "help", "refresh", "more",
 }
 
 
@@ -253,10 +255,59 @@ def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, 
     state["last_sent"] = now
 
 
+def hot_alerts_scan(bot: TgBot, engine: Engine, chats: set[int], state: dict, *,
+                    min_profit: float = 2.0, cooldown: float = 30.0, now: float | None = None) -> int:
+    """Instant push for fresh high-value signals (called every ~1.5 s from a background thread).
+
+    state: {"last_signal_id": int, "last_sent": float}. Returns the number of messages sent.
+    """
+    if not chats:
+        return 0
+    now = now if now is not None else time.time()
+    with engine._lock:
+        rows = [dict(r) for r in engine._con.execute(
+            "SELECT id, ts, collection, model, backdrop, entry, exit_ask, expected_net, discount_pct, "
+            "status, source FROM signals WHERE id > ? ORDER BY id LIMIT 30", (state["last_signal_id"],)
+        )]
+    if not rows:
+        return 0
+    fresh = [r for r in rows if (r["expected_net"] or 0) >= min_profit]
+    if not fresh:
+        # nothing valuable in this batch: consume it
+        state["last_signal_id"] = max(state["last_signal_id"], rows[-1]["id"])
+        return 0
+    if now - state.get("last_sent", 0.0) < cooldown:
+        # cooldown active: keep the high-value signals pending (do NOT advance last_signal_id)
+        return 0
+    top = sorted(fresh, key=lambda r: -(r["expected_net"] or 0))[:3]
+    rate = engine.rates().get("gram_usd")
+    lines = ["🚨 <b>Горячий сигнал!</b> <i>paper-симуляция</i>"]
+    for r in top:
+        usd = f" · ≈ +${r['expected_net'] * rate:.2f}" if rate else ""
+        stat = "✅ paper-вход открыт" if r["status"] == "filled" else "⏳ лот в листинге"
+        lines.append(
+            f"• <b>{ui.esc(r['collection'][:18])}</b> {ui.esc(r['model'][:12])}/{ui.esc(r['backdrop'][:10])}\n"
+            f"   вход {r['entry']:.2f} → цель {r['exit_ask']:.2f} · <b>+{r['expected_net']:.2f}</b> GRAM{usd} · "
+            f"диск. {r['discount_pct']:.1f}% · {stat}"
+        )
+    if len(fresh) > len(top):
+        lines.append(f"… и ещё {len(fresh) - len(top)}")
+    lines.append("")
+    lines.append("<i>Нажми «🔥 Сейчас» — все свежие возможности для ручного входа.</i>")
+    text = "\n".join(lines)
+    sent = 0
+    for cid in list(chats):
+        bot.send(cid, text, reply_markup=ui._kb(ui.NOTIFY_KB))
+        sent += 1
+    state["last_sent"] = now
+    state["last_signal_id"] = max(state["last_signal_id"], rows[-1]["id"])
+    return sent
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="giftflip.runner")
     parser.add_argument("--minutes", type=float, default=110.0)
-    parser.add_argument("--interval", type=float, default=6.0)
+    parser.add_argument("--interval", type=float, default=4.0)
     parser.add_argument("--collections", type=int, default=12)
     parser.add_argument("--min-profit", type=float, default=1.0)
     parser.add_argument("--min-sales", type=int, default=150)
@@ -276,6 +327,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--webapp-key", default="", help="optional access key for /api/state (?k=...)")
     parser.add_argument("--webapp-public-url", default="", help="HTTPS URL for the Telegram Mini App menu button")
     parser.add_argument("--notify-interval", type=float, default=120.0, help="min seconds between trade notifications")
+    parser.add_argument("--hot-alerts", dest="hot_alerts", action="store_true", default=True,
+                        help="instant alerts for fresh high-value signals (default on)")
+    parser.add_argument("--no-hot-alerts", dest="hot_alerts", action="store_false")
+    parser.add_argument("--hot-min-profit", type=float, default=2.0, help="GRAM threshold for hot alerts")
+    parser.add_argument("--hot-cooldown", type=float, default=30.0, help="min seconds between hot alerts")
     parser.add_argument("--owner-id", type=int, default=0,
                         help="Telegram id of the owner (default: env GIFTFLIP_OWNER_ID / data/owner.json / bot_chats.json)")
     parser.add_argument("--profiles-db", default="", help="path to profiles SQLite (default: data/profiles.db)")
@@ -340,6 +396,21 @@ def main(argv: list[str] | None = None) -> int:
     }
     print(f"runner started: {args.minutes} min, interval {args.interval}s, collections {args.collections}", flush=True)
 
+    with engine._lock:
+        last_signal_id = engine._con.execute("SELECT COALESCE(MAX(id),0) FROM signals").fetchone()[0]
+    hot_state = {"last_signal_id": last_signal_id, "last_sent": 0.0}
+    if args.hot_alerts and chats:
+        def _hot_loop():
+            while time.time() < deadline:
+                try:
+                    hot_alerts_scan(bot, engine, chats, hot_state, min_profit=args.hot_min_profit,
+                                    cooldown=args.hot_cooldown)
+                except Exception as exc:  # noqa: BLE001
+                    print("hot alert failed:", exc, flush=True)
+                time.sleep(1.5)
+
+        threading.Thread(target=_hot_loop, name="hot-alerts", daemon=True).start()
+
     while time.time() < deadline:
         ups = bot.updates(offset, timeout=20)
         for u in ups:
@@ -402,7 +473,25 @@ def main(argv: list[str] | None = None) -> int:
                                                     user.get("first_name") or "")
             cmd = text.split()[0].split("@")[0].lower() if text else ""
             if not profiles.is_allowed(chat_id):
-                # closed mode: register the request once, answer politely, do not add to chats
+                # closed mode: invite code first (opens access for other people), then polite refusal
+                m = re.search(r"GF-[A-Z0-9]{6}", text.upper())
+                if m:
+                    ok, why = profiles.redeem_invite(m.group(0), chat_id, user.get("username") or "",
+                                                     user.get("first_name") or "")
+                    if ok:
+                        chats.add(chat_id)
+                        save_chats(chats)
+                        bot.send(chat_id, "✅ <b>Доступ открыт!</b> " + ui.esc(why) + "\n\n" + ui.WELCOME,
+                                 reply_markup=ui.REPLY_KEYBOARD)
+                        try:
+                            vt, kb = ui.render(engine, "menu", view_ctx(profiles, profiles.get(chat_id)))
+                            bot.send(chat_id, vt, reply_markup=kb)
+                        except Exception as exc:  # noqa: BLE001
+                            bot.send(chat_id, f"⚠️ ошибка: {exc}", parse_mode=None)
+                        continue
+                    bot.send(chat_id, f"❌ Код не подошёл: {ui.esc(why)}. Доступ только по приглашению владельца.")
+                    continue
+                # register the request once, answer politely, do not add to chats
                 if is_new:
                     profiles.log_event("blocked", f"message from {chat_id}")
                     bot.send(
@@ -414,7 +503,8 @@ def main(argv: list[str] | None = None) -> int:
                         parse_mode="HTML",
                     )
                 elif cmd == "/start":
-                    bot.send(chat_id, "🔒 Доступ ограничен. Ожидайте подтверждения владельца.")
+                    bot.send(chat_id, "🔒 Доступ ограничен. Ожидайте подтверждения владельца.\n"
+                                      "Есть код-приглашение? Отправьте: <code>/start GF-XXXXXX</code>", parse_mode="HTML")
                 continue
             if chat_id not in chats:
                 chats.add(chat_id)
@@ -483,6 +573,41 @@ def main(argv: list[str] | None = None) -> int:
                         f"{ui.esc(usr['status'])} · {usr['budget']:.0f} G"
                     )
                 bot.send(chat_id, "\n".join(lines))
+                continue
+            if cmd in ("/invite", "/invites", "/revoke"):
+                if prof.get("role") != "owner":
+                    bot.send(chat_id, "⛔ Команда только для владельца.")
+                    continue
+                parts = text.split()
+                try:
+                    if cmd == "/invite":
+                        uses = int(parts[1]) if len(parts) >= 2 else 1
+                        hours = float(parts[2].replace(",", ".")) if len(parts) >= 3 else 24.0
+                        inv = profiles.create_invite(owner_id, max_uses=uses, ttl_hours=hours)
+                        bot.send(
+                            chat_id,
+                            "🎟 <b>Код-приглашение</b>\n\n<code>" + inv["code"] + "</code>\n\n"
+                            f"Действует: {hours:g} ч · использований: {uses}\n"
+                            f"Человек пишет боту: <code>/start {inv['code']}</code> (или просто код).\n"
+                            "<i>После /revoke код перестаёт работать; /invites — список активных.</i>",
+                        )
+                    elif cmd == "/invites":
+                        invs = profiles.list_invites(active_only=True)
+                        if not invs:
+                            bot.send(chat_id, "Активных кодов нет. Создать: /invite [использований] [часов]")
+                        else:
+                            lines = [f"🎟 <b>Активные коды</b> ({len(invs)})"]
+                            for iv in invs:
+                                lines.append(f"• <code>{iv['code']}</code> · {iv['used']}/{iv['max_uses']} · "
+                                             f"ещё {iv['left_h']} ч")
+                            bot.send(chat_id, "\n".join(lines))
+                    else:  # /revoke
+                        if len(parts) >= 2 and profiles.revoke_invite(parts[1]):
+                            bot.send(chat_id, f"🚫 Код <code>{parts[1].upper()}</code> отозван.")
+                        else:
+                            bot.send(chat_id, "Формат: /revoke &lt;CODE&gt;")
+                except ValueError:
+                    bot.send(chat_id, "⚠️ Формат: /invite [использований] [часов], /revoke &lt;CODE&gt;.")
                 continue
             if cmd == "/export":
                 try:

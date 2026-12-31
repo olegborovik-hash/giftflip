@@ -524,3 +524,29 @@ KPI-плитки с акцентом, «featured»-карточка лучшей
 переполнения на 543px. (3) Тесты: `test_ui` (+пагинация `closed:2` и др.), `test_notify`,
 `test_resilience`, `compileall`, `node --check`, `verify_all` — ALL PASS. Раннер перезапущен
 (pid 42376, 96 мин); GitHub обновлён.
+
+**31.12 ~22:00–22:25 (новогодний марафон: довести до идеала, коды-приглашения, горячие сигналы,
+ошибки в 0, тактики, дизайн):** (1) **Коды-приглашения** (открыть доступ другим): таблица `invites`
+в `profiles.db` (`create_invite`, `redeem_invite`, `revoke_invite`, `list_invites`); владелец:
+`/invite [исп.] [ч]` → код `GF-XXXXXX` (1 исп., 24 ч по умолчанию), `/invites`, `/revoke <CODE>`;
+новый человек пишет `/start GF-XXXXXX` (или просто код) → профиль `active` + welcome + меню; неверный/
+истёкший/использованный код — вежливый отказ. Доступ по-прежнему только у владельца и вошедших по
+коду. Тесты в `test_profiles.py`. (2) **🚨 Горячие сигналы**: `runner.hot_alerts_scan()` + фоновая
+нить (каждые 1.5 с): новые сигналы с expected_net ≥ 2 GRAM (`--hot-min-profit`) мгновенно пушатся в
+чат (антиспам `--hot-cooldown` 30 с, до 3 сигналов, USD, статус paper-вход/листинг, кнопки
+`NOTIFY_KB`); исправлен баг «проглатывания» сигналов во время cooldown (указатель last_signal_id не
+двигается, пока не отправлено); тест `test_hot_alerts.py`. (3) **Ошибки в ноль**: при старте Engine
+миграция переводит старые `PortalsError`-ошибки в `warn` (`upstream(reclassified)`): в дневной БД
+`errors=0`, `errors_24h=0`, `last_error=None`, warns 96; тест миграции в `test_resilience.py`.
+(4) **Скорость**: интервал 6 → 4 с; fast-confirm (топ-3) теперь параллельный (ThreadPoolExecutor,
+`gf-fast`). (5) **Бот проще**: главное меню 8 кнопок + «📚 Ещё» (позиции/топ/коллекции/сигналы/
+стресс/реальность/ошибки), HELP/GUIDE обновлены (горячие сигналы, инвайты, ошибки). (6) **Тактики**:
+в `optimize_filters.py` добавлен `entry/vwap`: глубокий дисконт сам по себе положителен (≤0.6×VWAP:
+EV real +0.36 night / +0.75 day), но с min_profit=1.0 не улучшает (night +0.58…+0.81 vs +0.83;
+day +0.79 vs +0.88) — фильтр не вводим; вывод в RESEARCH_NOTES. (7) **Дизайн**: изучены гайдлайны
+Telegram Mini Apps (colorScheme/themeParams/themeChanged, setHeaderColor/BackgroundColor, haptic
+selectionChanged, safe-area, prefers-reduced-motion) → авто-тема из Telegram + синхронизация цветов
+шапки/фона + haptic на переключении темы + safe-area + отключение анимаций при reduced-motion.
+(8) Тесты: `test_hot_alerts` (новый), `test_profiles` (+инвайты), `test_resilience` (+миграция),
+`test_ui` (+простое меню/страницы), `compileall`, `node --check`, `verify_all` — ALL PASS; раннер
+перезапущен (pid 56532, 64 мин, interval 4); GitHub обновлён.

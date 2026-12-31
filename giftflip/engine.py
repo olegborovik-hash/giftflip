@@ -88,7 +88,7 @@ def _iso_ts(value) -> float | None:
 @dataclass
 class Config:
     collections: int = 12
-    interval: float = 6.0
+    interval: float = 4.0
     fast_fill: bool = True  # immediate re-check of top fresh signals within the same poll
     fast_fill_max: int = 3
     min_profit: float = 1.0  # quality filter: expected net >= 1.0 GRAM (research/optimize_filters.py)
@@ -124,6 +124,12 @@ class Engine:
             tcols = {r["name"] for r in self._con.execute(f"PRAGMA table_info({table})")}
             if "target_nft_id" not in tcols:
                 self._con.execute(f"ALTER TABLE {table} ADD COLUMN target_nft_id TEXT")
+        # semantic cleanup: earlier versions logged upstream Portals 5xx failures as kind='error';
+        # they are external failures -> reclassify as warn (history kept, engine error counter -> 0)
+        self._con.execute(
+            "UPDATE events SET kind='warn', text='upstream(reclassified): ' || text "
+            "WHERE kind='error' AND text LIKE 'PortalsError:%'"
+        )
         self._con.commit()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -518,7 +524,16 @@ class Engine:
             fn_nft = getattr(self.client, "nft", None)
             if fn_nft is not None:
                 fresh = sorted(new_signals, key=lambda x: -x["expected_net"])[: max(0, cfg.fast_fill_max)]
-                for sig in fresh:
+
+                def _check_nft(sig):
+                    try:
+                        return sig, fn_nft(sig["nft_id"]), None
+                    except Exception as exc:  # noqa: BLE001
+                        return sig, None, exc
+
+                with ThreadPoolExecutor(max_workers=max(1, min(4, len(fresh))), thread_name_prefix="gf-fast") as ex:
+                    checked = list(ex.map(_check_nft, fresh)) if fresh else []
+                for sig, it, err in checked:
                     row = self._con.execute(
                         "SELECT id FROM signals WHERE nft_id=? AND entry=? AND status='pending' ORDER BY id DESC LIMIT 1",
                         (sig["nft_id"], sig["entry"]),
@@ -526,10 +541,8 @@ class Engine:
                     if not row:
                         continue
                     sid = row["id"]
-                    try:
-                        it = fn_nft(sig["nft_id"])
-                    except Exception as exc:  # noqa: BLE001
-                        self._event("warn", f"fast confirm failed: {exc}")
+                    if err is not None:
+                        self._event("warn", f"fast confirm failed: {err}")
                         continue
                     if not it or it.get("status") not in (None, "listed"):
                         self._con.execute(

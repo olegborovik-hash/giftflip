@@ -50,6 +50,7 @@ def load(db_path: str) -> list[dict]:
             "margin_pct": (float(t["expected_net"] or 0) / entry * 100.0) if entry else 0.0,
             "gap": (exit_ask / entry) if entry else 0.0,
             "vwap_ratio": (exit_ask / vwap) if (vwap and vwap > 0 and exit_ask) else None,
+            "entry_vwap": (entry / vwap) if (vwap and vwap > 0 and entry) else None,
             "depth": int(sig.get("pair_depth") or 0),
             "discount_pct": float(sig.get("discount_pct") or 0),
             "source": sig.get("source") or "?",
@@ -89,7 +90,8 @@ def simulate_50(rows: list[dict], keys=("base", "real", "fees")) -> dict:
     return out
 
 
-def apply_filter(rows, *, min_exp=0.0, min_margin=0.0, max_vwap=99.0, max_gap=99.0, min_depth=0, max_depth=999):
+def apply_filter(rows, *, min_exp=0.0, min_margin=0.0, max_vwap=99.0, max_gap=99.0, min_depth=0, max_depth=999,
+                 max_entry_vwap=99.0):
     res = []
     for t in rows:
         if t["exp"] < min_exp:
@@ -97,6 +99,8 @@ def apply_filter(rows, *, min_exp=0.0, min_margin=0.0, max_vwap=99.0, max_gap=99
         if t["margin_pct"] < min_margin:
             continue
         if t["vwap_ratio"] is not None and t["vwap_ratio"] > max_vwap:
+            continue
+        if t.get("entry_vwap") is not None and t["entry_vwap"] > max_entry_vwap:
             continue
         if t["gap"] > max_gap:
             continue
@@ -143,6 +147,13 @@ def main(argv: list[str] | None = None) -> int:
         show(f"margin >= {mm}%", apply_filter(rows, min_margin=mm))
     for vw in (0.85, 0.95, 1.0, 1.05, 1.1, 1.2):
         show(f"vwap_ratio <= {vw}", apply_filter(rows, max_vwap=vw))
+    evs = [t["entry_vwap"] for t in rows if t.get("entry_vwap") is not None]
+    if evs:
+        print(f"entry/vwap: med {statistics.median(evs):.2f} min {min(evs):.2f} max {max(evs):.2f}")
+    for ev in (0.6, 0.7, 0.8, 0.9, 1.0):
+        show(f"entry/vwap <= {ev}", apply_filter(rows, max_entry_vwap=ev))
+    show("exp>=1.0 & entry/vwap<=0.8", apply_filter(rows, min_exp=1.0, max_entry_vwap=0.8))
+    show("exp>=1.0 & entry/vwap<=0.9", apply_filter(rows, min_exp=1.0, max_entry_vwap=0.9))
     for d in (1, 2, 3, 4):
         show(f"depth >= {d}", apply_filter(rows, min_depth=d))
     show("depth <= 3", apply_filter(rows, max_depth=3))

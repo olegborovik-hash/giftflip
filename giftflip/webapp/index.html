@@ -37,6 +37,14 @@
     font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;}
   a{color:inherit;text-decoration:none}
   @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+  @supports (padding: max(0px)){
+    .main{padding-bottom:max(60px, env(safe-area-inset-bottom))}
+    @media (max-width:980px){
+      .side{padding-top:max(8px, env(safe-area-inset-top))}
+      .main{padding-bottom:max(46px, env(safe-area-inset-bottom))}
+    }
+  }
   .app{display:grid;grid-template-columns:244px minmax(0,1fr);min-height:100vh}
 
   /* ---------- sidebar ---------- */
@@ -382,6 +390,13 @@ function applyTheme(t) {
   document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
   const b = document.getElementById('themeBtn');
   if (b) b.textContent = t === 'light' ? '☀️' : '🌙';
+  try {
+    if (window.Telegram && Telegram.WebApp) {
+      const bg = t === 'light' ? '#f4f6fb' : '#070a12';
+      if (Telegram.WebApp.setHeaderColor) Telegram.WebApp.setHeaderColor(bg);
+      if (Telegram.WebApp.setBackgroundColor) Telegram.WebApp.setBackgroundColor(bg);
+    }
+  } catch (e) {}
 }
 try { applyTheme(localStorage.getItem(THEME_KEY) || 'dark'); } catch (e) { applyTheme('dark'); }
 const themeBtn = document.getElementById('themeBtn');
@@ -389,6 +404,11 @@ if (themeBtn) themeBtn.addEventListener('click', () => {
   const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
   try { localStorage.setItem(THEME_KEY, cur); } catch (e) {}
   applyTheme(cur);
+  try {
+    if (window.Telegram && Telegram.WebApp && Telegram.WebApp.HapticFeedback) {
+      Telegram.WebApp.HapticFeedback.selectionChanged();
+    }
+  } catch (e) {}
 });
 
 const usdStr = (u, d=2, sign=false) => (u < 0 ? '-' : (sign && u > 0 ? '+' : '')) + '$' + Math.abs(u).toFixed(d);
@@ -776,7 +796,19 @@ try {
 } catch (e) {}
 
 if (window.Telegram && window.Telegram.WebApp) {
-  try { const tg = window.Telegram.WebApp; tg.ready(); tg.expand(); } catch (e) {}
+  try {
+    const tg = window.Telegram.WebApp;
+    tg.ready(); tg.expand();
+    // follow the Telegram app color scheme until the user picks a theme manually
+    let saved = false;
+    try { saved = !!localStorage.getItem(THEME_KEY); } catch (e) {}
+    const syncTgTheme = () => { if (!saved) applyTheme(tg.colorScheme === 'light' ? 'light' : 'dark'); };
+    syncTgTheme();
+    if (tg.onEvent) tg.onEvent('themeChanged', () => {
+      try { saved = !!localStorage.getItem(THEME_KEY); } catch (e) {}
+      syncTgTheme();
+    });
+  } catch (e) {}
 }
 </script>
 </body>

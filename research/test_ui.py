@@ -8,7 +8,7 @@ from giftflip.webapp import collect_state, start_webapp
 
 shutil.copy("data/giftflip_bot_night.db", "data/_ui_test.db")
 e = Engine("data/_ui_test.db", Config(collections=12))
-for key in ("menu", "status", "report", "now", "positions", "top", "collections", "signals", "stress", "closed", "reality", "live", "errors", "profile", "guide", "help", "refresh", "unknown"):
+for key in ("menu", "more", "status", "report", "now", "positions", "top", "collections", "signals", "stress", "closed", "reality", "live", "errors", "profile", "guide", "help", "refresh", "unknown"):
     text, kb = ui.render(e, key)
     assert kb and "inline_keyboard" in kb, key
     assert 0 < len(text) <= 4096, (key, len(text))
@@ -44,6 +44,9 @@ assert "Как читать GiftFlip" in guide_txt and "realized" in guide_txt a
 assert len(guide_txt) <= 4096, len(guide_txt)
 assert "keyboard" in ui.REPLY_KEYBOARD and ui.REPLY_MAP.get("🔥 сейчас") == "now"
 assert ui.REPLY_MAP.get("📖 гайд") == "guide" and "Portals" in ui.WELCOME
+m_txt, m_kb = ui.render(e, "menu")
+assert len(m_kb["inline_keyboard"]) == 4 and any(b["callback_data"] == "more" for r in m_kb["inline_keyboard"] for b in r)
+print("simple menu ok: 4 rows (8 buttons incl. 'Ещё')")
 c1_txt, c1_kb = ui.render(e, "closed")
 assert any("closed:2" in b["callback_data"] for row in c1_kb["inline_keyboard"] for b in row), "no next-page button"
 for paged in ("closed:2", "signals:2", "positions:2"):

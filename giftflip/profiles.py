@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS users (
   last_seen_ts REAL
 );
 CREATE TABLE IF NOT EXISTS events (ts REAL, kind TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS invites (
+  code TEXT PRIMARY KEY,
+  created_ts REAL, created_by INTEGER, expires_ts REAL,
+  max_uses INTEGER NOT NULL DEFAULT 1, used INTEGER NOT NULL DEFAULT 0, note TEXT
+);
 """
 
 STATUSES = ("active", "pending", "blocked")
@@ -168,6 +173,86 @@ class Profiles:
         except OSError:
             pass
         return oid
+
+    # --- invite codes (owner opens access for other people) --------------
+    def _new_code(self) -> str:
+        import secrets
+
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        while True:
+            code = "GF-" + "".join(secrets.choice(alphabet) for _ in range(6))
+            if not self._con.execute("SELECT 1 FROM invites WHERE code=?", (code,)).fetchone():
+                return code
+
+    def get_invite(self, code: str) -> dict | None:
+        code = (code or "").strip().upper()
+        r = self._con.execute("SELECT * FROM invites WHERE code=?", (code,)).fetchone()
+        return dict(r) if r else None
+
+    def create_invite(self, created_by: int, max_uses: int = 1, ttl_hours: float = 24.0, note: str = "") -> dict:
+        code = self._new_code()
+        now = time.time()
+        expires = now + max(0.1, float(ttl_hours)) * 3600.0
+        self._con.execute(
+            "INSERT INTO invites(code, created_ts, created_by, expires_ts, max_uses, used, note) VALUES(?,?,?,?,?,0,?)",
+            (code, now, int(created_by), expires, max(1, int(max_uses)), note or None),
+        )
+        self._con.commit()
+        self.log_event("invite", f"created {code} uses={max(1, int(max_uses))} ttl={ttl_hours}h")
+        return self.get_invite(code)
+
+    def list_invites(self, active_only: bool = False) -> list[dict]:
+        rows = [dict(r) for r in self._con.execute("SELECT * FROM invites ORDER BY created_ts DESC LIMIT 50")]
+        now = time.time()
+        for r in rows:
+            r["valid"] = bool(r["used"] < r["max_uses"] and r["expires_ts"] > now)
+            r["left_h"] = max(0.0, round((r["expires_ts"] - now) / 3600.0, 1))
+        if active_only:
+            rows = [r for r in rows if r["valid"]]
+        return rows
+
+    def revoke_invite(self, code: str) -> bool:
+        code = (code or "").strip().upper()
+        cur = self._con.execute(
+            "UPDATE invites SET expires_ts=? WHERE code=? AND expires_ts > ?",
+            (time.time() - 1, code, time.time()),
+        )
+        self._con.commit()
+        if cur.rowcount:
+            self.log_event("invite", f"revoked {code}")
+        return bool(cur.rowcount)
+
+    def redeem_invite(self, code: str, telegram_id: int, username: str = "", first_name: str = "") -> tuple[bool, str]:
+        """Activates the user if the invite code is valid. Returns (ok, human message)."""
+        code = (code or "").strip().upper()
+        inv = self.get_invite(code)
+        if not inv:
+            return False, "код не найден"
+        now = time.time()
+        if inv["expires_ts"] <= now:
+            return False, "код истёк"
+        if inv["used"] >= inv["max_uses"]:
+            return False, "код уже использован"
+        row = self.get(telegram_id)
+        if row is None:
+            self._con.execute(
+                "INSERT INTO users(telegram_id, username, first_name, role, status, budget, created_ts, last_seen_ts) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (int(telegram_id), (username or "").lstrip("@") or None, first_name or None,
+                 "user", "active", 0.0, now, now),
+            )
+        else:
+            self._con.execute(
+                "UPDATE users SET status='active', "
+                "role=CASE WHEN role='owner' THEN 'owner' ELSE 'user' END, "
+                "username=COALESCE(?, username), first_name=COALESCE(?, first_name), last_seen_ts=? "
+                "WHERE telegram_id=?",
+                ((username or "").lstrip("@") or None, first_name or None, now, int(telegram_id)),
+            )
+        self._con.execute("UPDATE invites SET used=used+1 WHERE code=?", (code,))
+        self._con.commit()
+        self.log_event("invite", f"{telegram_id} activated via {code}")
+        return True, f"доступ открыт по коду {code}"
 
     # --- owner actions ---------------------------------------------------
     def set_status(self, telegram_id: int, status: str) -> bool:
