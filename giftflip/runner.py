@@ -254,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--minutes", type=float, default=110.0)
     parser.add_argument("--interval", type=float, default=30.0)
     parser.add_argument("--collections", type=int, default=12)
-    parser.add_argument("--min-profit", type=float, default=0.30)
+    parser.add_argument("--min-profit", type=float, default=1.0)
     parser.add_argument("--min-sales", type=int, default=150)
     parser.add_argument("--min-turnover", type=float, default=0.10)
     parser.add_argument("--metrics-every", type=int, default=12)

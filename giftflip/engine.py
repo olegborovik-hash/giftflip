@@ -90,7 +90,7 @@ class Config:
     interval: float = 30.0
     fast_fill: bool = True  # immediate re-check of top fresh signals within the same poll
     fast_fill_max: int = 3
-    min_profit: float = 0.30
+    min_profit: float = 1.0  # quality filter: expected net >= 1.0 GRAM (research/optimize_filters.py)
     min_sales_24h: int = 150
     min_turnover: float = 0.10
     zone_pct: float = 2.0

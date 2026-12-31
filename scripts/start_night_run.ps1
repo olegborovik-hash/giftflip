@@ -19,7 +19,7 @@ $argList = @(
     "--notify-interval", "$NotifyInterval",
     "--collections", "12",
     "--digest-min", "60",
-    "--min-profit", "0.3",
+    "--min-profit", "1.0",
     "--min-sales", "150",
     "--min-turnover", "0.10",
     "--pairs-sample", "4",

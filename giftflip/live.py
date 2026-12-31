@@ -8,7 +8,8 @@ are given. Without them this module only checks the market and prints the plan.
 Safety limits (all configurable):
   * --max-budget   max total GRAM to spend on buys in one run (default 50)
   * --max-positions max concurrent buys (default 3)
-  * --target       min expected net profit after 2% seller fee (default 0.30 GRAM)
+  * --target       min expected net profit after 2% seller fee (default 1.0 GRAM; quality filter
+                   from research/optimize_filters.py: EV real/fees positive on night + day DBs)
   * --max-gap-ratio exit_ask <= entry * ratio (default 1.5)
   * each buy is done via Partner API buy with explicit price limit (protects from price change)
   * after a successful buy the position is listed at exit_ask with 2% fee accounted
@@ -124,7 +125,7 @@ def run(
     token: str | None = None,
     public: PortalsPublic | None = None,
     partner: PortalsPartner | None = None,
-    target: Decimal = Decimal("0.30"),
+    target: Decimal = Decimal("1.0"),
     max_gap_ratio: Decimal = Decimal("1.5"),
     max_budget: Decimal = Decimal("50"),
     max_positions: int = 3,
@@ -205,7 +206,7 @@ def run(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="giftflip.live", description="Portals live execution (dry-run by default)")
     ap.add_argument("--candidates", required=True, help="scan JSON or list of {nft_id, entry, exit_ask}")
-    ap.add_argument("--target", type=float, default=0.30)
+    ap.add_argument("--target", type=float, default=1.0)
     ap.add_argument("--max-gap-ratio", type=float, default=1.5)
     ap.add_argument("--max-budget", type=float, default=50.0, help="max GRAM to spend in this run")
     ap.add_argument("--max-positions", type=int, default=3)

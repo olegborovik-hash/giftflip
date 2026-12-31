@@ -118,7 +118,7 @@ required = [
     "data/giftflip_bot_night.db", "data/report-20261231-070429.txt",
     "research/test_engine_unit.py", "research/test_stress.py", "research/test_profiles.py",
     "research/test_restart.py", "research/test_calibrate.py", "research/test_fast_fill.py",
-    "research/calibrate_lambda.py",
+    "research/test_filters.py", "research/calibrate_lambda.py", "research/optimize_filters.py",
     "research/probe_partner_auth.py", "research/partner_check.py", "giftflip/profiles.py",
     "scripts/monitor_loop.bat", "data/giftflip_bot.db", "data/giftflip_bot_v2.db",
     "data/report-20261230-111237.txt", "data/analysis_v2.txt", "data/bot_chats.json",
