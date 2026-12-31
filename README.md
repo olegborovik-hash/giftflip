@@ -99,14 +99,17 @@ rem 5) Веб-дашборд отдельно
 python -m giftflip.webapp --db data\giftflip_bot_v2.db --port 8787
 ```
 
-Telegram-бот: `@giftflip_monitor_bot` — команды `/menu`, `/status`, `/report`,
-`/positions`, `/top`, `/collections`, `/signals`, `/stress`, `/trades`, `/reality`,
+Telegram-бот: `@giftflip_monitor_bot` — команды `/menu`, `/status`, `/report`, `/now`
+(лучшие возможности сейчас), `/positions`, `/top`, `/collections`, `/signals`, `/stress`,
+`/trades`, `/reality`, `/live` (готовность live-пилота), `/errors` (ошибки и сводка за 24 ч),
 `/profile`, `/export`, `/help`. Владелец: `/users`, `/allow <id>`, `/deny <id>`, `/budget <id> <GRAM>`.
 
-Веб-дашборд: **http://127.0.0.1:8787/** — USD-KPI, портфели, equity-график, открытые позиции
-(фильтр/сортировка), закрытые сделки, коллекции, сигналы, стресс-тест, реальность; автообновление
-каждые 10 с. При наличии HTTPS-URL (`--webapp-public-url` или `giftflip/tunnel.py`) открывается
-как **Telegram Mini App** кнопкой «Открыть GiftFlip» в чате с ботом.
+Веб-дашборд: **http://127.0.0.1:8787/** — USD-KPI, «🔥 Лучшие возможности сейчас» (для ручного
+входа в Portals), «🚀 Live-пилот» (чеклист), портфели, equity-график, открытые позиции
+(фильтр/сортировка), закрытые сделки, коллекции, сигналы, стресс-тест, реальность; навигация
+по разделам со scroll-spy, автообновление каждые 10 с. При наличии HTTPS-URL
+(`--webapp-public-url` или `giftflip/tunnel.py`) открывается как **Telegram Mini App** кнопкой
+«Открыть GiftFlip» в чате с ботом.
 
 ### Доступ, профили и USD
 

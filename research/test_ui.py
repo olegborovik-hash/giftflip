@@ -8,7 +8,7 @@ from giftflip.webapp import collect_state, start_webapp
 
 shutil.copy("data/giftflip_bot_night.db", "data/_ui_test.db")
 e = Engine("data/_ui_test.db", Config(collections=12))
-for key in ("menu", "status", "report", "positions", "top", "collections", "signals", "stress", "closed", "reality", "profile", "help", "refresh", "unknown"):
+for key in ("menu", "status", "report", "now", "positions", "top", "collections", "signals", "stress", "closed", "reality", "live", "errors", "profile", "help", "refresh", "unknown"):
     text, kb = ui.render(e, key)
     assert kb and "inline_keyboard" in kb, key
     assert 0 < len(text) <= 4096, (key, len(text))
@@ -31,6 +31,14 @@ print("profile view ok (owner + users + USD), len", len(ptxt))
 st_txt, _ = ui.render(e, "stress")
 assert "Выше издержки" in st_txt and "$" in st_txt and len(st_txt) <= 4096, len(st_txt)
 print("stress view: fees scenario + USD present, len", len(st_txt))
+now_txt, now_kb = ui.render(e, "now")
+assert "Лучшие возможности сейчас" in now_txt and "За 24ч" in now_txt and len(now_txt) <= 4096
+live_txt, _ = ui.render(e, "live")
+assert "Live-пилот" in live_txt and "Ключ Partner API" in live_txt and "24 ч" in live_txt
+err_txt, _ = ui.render(e, "errors")
+assert "Ошибки и сводка" in err_txt and "За 24ч" in err_txt
+print("views now/live/errors ok: lens", len(now_txt), len(live_txt), len(err_txt))
+assert e.stats().get("last24h") and "realized" in e.stats()["last24h"]
 
 st = collect_state("data/giftflip_bot_night.db")
 print("\nstate keys:", sorted(st.keys()))
@@ -41,7 +49,10 @@ print("collections:", len(st["collections"]), "open_trades:", len(st["open_trade
 assert st["rates"]["gram_usd"] and st["rates"]["gram_usd"] > 0, st["rates"]
 assert len(st["recent_closed"]) > 0 and "pnl" in st["recent_closed"][0]
 assert "users" in st and "rates" in st and "recent_closed" in st
+assert "opportunities" in st and isinstance(st["opportunities"], list)
+assert "live" in st and "key_present" in st["live"] and "budget" in st["live"]
 print("rates:", st["rates"], "recent_closed:", len(st["recent_closed"]), "users:", st["users"])
+print("live:", st["live"], "opportunities:", len(st["opportunities"]))
 
 from giftflip.runner import build_trades_csv
 
@@ -59,9 +70,10 @@ try:
         html = r.read().decode("utf-8")
     print("\nGET / ->", r.status, len(html), "html, has GiftFlip:", "GiftFlip Monitor" in html)
     for marker in ("data-sort", "f-trades", "f-sigs", "sortState", "sortRows", "moneyHTML",
-                   "setInterval(tick, 10000)", "sec-closed", "RATE"):
+                   "setInterval(tick, 10000)", "sec-closed", "RATE", "sec-now", "sec-live",
+                   "opportunities", "IntersectionObserver"):
         assert marker in html, marker
-    print("dashboard sort/filter/auto-refresh/USD/closed markers ok")
+    print("dashboard sort/filter/auto-refresh/USD/closed/now/live markers ok")
     with urllib.request.urlopen("http://127.0.0.1:8799/api/state", timeout=10) as r:
         data = json.loads(r.read().decode("utf-8"))
     print("GET /api/state ->", r.status, "keys:", sorted(data.keys())[:5], "... trades:", data["trades"]["total"])

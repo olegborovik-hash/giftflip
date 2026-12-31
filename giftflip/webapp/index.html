@@ -40,6 +40,18 @@
   nav.chips a{font-size:12px;color:var(--mut);text-decoration:none;padding:5px 11px;border-radius:999px;
     border:1px solid var(--line);background:rgba(255,255,255,.02);transition:.15s}
   nav.chips a:hover{color:var(--txt);border-color:rgba(124,92,255,.5);background:rgba(124,92,255,.12)}
+  nav.chips a.active{color:#fff;border-color:rgba(124,92,255,.65);background:rgba(124,92,255,.22)}
+  .opps{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-bottom:4px}
+  .opp{padding:11px 13px;border-radius:13px}
+  .opp .cap{font-size:10.5px;color:var(--mut);display:flex;align-items:center;gap:6px;margin-bottom:3px}
+  .opp .name{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .opp .pair{margin-bottom:6px}
+  .opp .exp{font-size:21px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1.15}
+  .tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10px;border:1px solid var(--line)}
+  .tag.ok{color:var(--ok);border-color:rgba(52,211,153,.35)}
+  .tag.acc{color:var(--acc2);border-color:rgba(34,211,238,.3)}
+  .chk{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.5;padding:3px 0}
+  .chk > span:first-child{flex:0 0 16px}
   .grid{display:grid;gap:10px}
   .kpis{grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:12px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:13px 15px;
@@ -111,6 +123,8 @@
 
   <nav class="chips">
     <a href="#top">Обзор</a>
+    <a href="#sec-now">🔥 Сейчас</a>
+    <a href="#sec-live">🚀 Live</a>
     <a href="#sec-equity">Equity</a>
     <a href="#sec-trades">Позиции</a>
     <a href="#sec-closed">Закрытые</a>
@@ -124,6 +138,13 @@
 
   <div class="grid kpis" id="kpis"></div>
   <div class="grid ports" id="ports"></div>
+
+  <h2 id="sec-now">🔥 Лучшие возможности сейчас</h2>
+  <div class="card" id="nowcard" style="margin-bottom:10px"><span class="mut">загрузка…</span></div>
+  <div class="grid opps" id="opps"></div>
+
+  <h2 id="sec-live">🚀 Live-пилот</h2>
+  <div class="card" id="live"></div>
 
   <h2 id="sec-equity">Equity</h2>
   <div class="card" id="equity"></div>
@@ -264,6 +285,34 @@ function render(st) {
       <div class="meta">открытых позиций: ${p.open_positions}</div>
     </div>`;
   }).join('') || '<div class="card mut">нет данных портфелей</div>';
+
+  const opps = st.opportunities || [];
+  $('#nowcard').innerHTML = opps.length
+    ? `Свежие сигналы за последние 30 мин, лоты ещё в листинге. Для ручного входа в Portals — проверь цену в приложении.
+       <span class="mut">· ${opps.length} шт.</span>`
+    : '<span class="mut">Сейчас активных возможностей нет — бот ждёт следующий опрос.</span>';
+  $('#opps').innerHTML = opps.map(o => `
+    <div class="card opp">
+      <div class="cap"><span class="tag ${o.status === 'filled' ? 'ok' : 'acc'}">${o.status === 'filled' ? 'paper-вход' : 'сигнал'}</span>
+        · ${Math.round(o.age_min)} мин назад</div>
+      <div class="name">${esc(o.collection)}</div>
+      <div class="pair">${esc(o.model)} / ${esc(o.backdrop)}</div>
+      <div class="exp ${cls(o.expected_now)}">${o.expected_usd != null ? usdStr(o.expected_usd, 2, true) : num(o.expected_now, 2, true) + ' G'}</div>
+      <div class="sub">${num(o.expected_now, 2, true)} GRAM · вход ${num(o.price)} → цель ${num(o.exit_ask)} · диск. ${num(o.discount_pct, 1)}%</div>
+    </div>`).join('');
+
+  const lv = st.live || {};
+  const hasKey = !!lv.key_present;
+  const bud = lv.budget || 0;
+  const budU = usdOf(bud);
+  $('#live').innerHTML = `
+    <div class="chk"><span>${hasKey ? '✅' : '⬜'}</span><span>Ключ Partner API: <b>${hasKey ? 'найден' : 'не найден'}</b>
+      <span class="mut">(.secrets/portals_partner_token.txt)</span></span></div>
+    <div class="chk"><span>⬜</span><span>Write-доступ: включить на странице Partner API в mini app — заработает <b>через 24 ч</b>
+      (депозит это не ускоряет — включи тумблер заранее)</span></div>
+    <div class="chk"><span>⬜</span><span>Free-план: аккаунт &gt; 7 дней · действие за 14 дней (депозит считается) · баланс ≥ 10 GRAM</span></div>
+    <div class="chk"><span>💼</span><span>Бюджет пилота: <b>${bud ? num(bud, 0) + ' GRAM' : '—'}</b>${budU != null ? ' (' + usdStr(budU, 0) + ')' : ''}
+      · лимиты live.py: 50 GRAM, 3 позиции, покупка с ценовым лимитом, листинг по цели</span></div>`;
 
   const es = st.equity_series || [];
   if (es.length >= 2) {
@@ -457,6 +506,21 @@ document.addEventListener('click', e => {
 });
 $('#f-trades').addEventListener('input', () => { if (lastState) render(lastState); });
 $('#f-sigs').addEventListener('change', () => { if (lastState) render(lastState); });
+
+// scroll-spy: highlight the nav chip of the section in view
+try {
+  const navLinks = Array.from(document.querySelectorAll('nav.chips a'));
+  const spy = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + en.target.id));
+    });
+  }, {rootMargin: '-45% 0px -50% 0px'});
+  navLinks.forEach(a => {
+    const el = document.getElementById(a.getAttribute('href').slice(1));
+    if (el) spy.observe(el);
+  });
+} catch (e) {}
 
 if (window.Telegram && window.Telegram.WebApp) {
   try { const tg = window.Telegram.WebApp; tg.ready(); tg.expand(); } catch (e) {}

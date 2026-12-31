@@ -119,7 +119,11 @@ class Engine:
         self._pair_cache: dict[tuple[str, str, str], tuple[float, list[dict]]] = {}
         self.poll_count = 0
         self.started_ts = _ts()
-        self.last_poll_ts: float | None = self._get_meta("last_poll_ts")
+        lp = self._get_meta("last_poll_ts")
+        try:
+            self.last_poll_ts: float | None = float(lp) if lp is not None else None
+        except ValueError:
+            self.last_poll_ts = None
         self.collections: list[dict] = []
         self.last_error: str | None = None
 
@@ -172,6 +176,39 @@ class Engine:
 
         return {"gram_usd": _num("gram_usd"), "gram_rub": _num("gram_rub"),
                 "updated_ts": _num("rates_updated_ts")}
+
+    def opportunities(self, limit: int = 12, window_s: float = 1800.0) -> list[dict]:
+        """Fresh still-listed opportunities for manual trading / alerts (paper info only).
+
+        Recent signals (pending/filled within window_s) joined with lots that are
+        still listed as of the last poll; expected profit is recalculated at the
+        live price and converted to USD by the current course.
+        """
+        now = _ts()
+        rate = self.rates().get("gram_usd")
+        try:
+            last_poll = float(self._get_meta("last_poll_ts") or 0) or float(self.last_poll_ts or now)
+        except (TypeError, ValueError):
+            last_poll = now
+        rows = self._con.execute(
+            "SELECT s.id, s.ts, s.collection, s.model, s.backdrop, s.nft_id, s.entry AS sig_entry, s.exit_ask, "
+            "s.expected_net AS sig_expected, s.source, s.status, s.discount_pct, l.price AS live_price "
+            "FROM signals s JOIN lots l ON l.nft_id = s.nft_id AND l.gone_ts IS NULL AND l.last_seen_ts = ? "
+            "WHERE s.ts > ? AND s.status IN ('pending', 'filled') "
+            "ORDER BY (s.exit_ask * ? - l.price) DESC LIMIT ?",
+            (last_poll, now - window_s, 1 - self.cfg.fee, limit),
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            price = float(d["live_price"] or d["sig_entry"] or 0)
+            exp = float(d["exit_ask"] or 0) * (1 - self.cfg.fee) - price
+            d["price"] = price
+            d["expected_now"] = exp
+            d["expected_usd"] = exp * rate if rate else None
+            d["age_min"] = max(0.0, (now - float(d["ts"] or now)) / 60.0)
+            out.append(d)
+        return out
 
     # --- lifecycle --------------------------------------------------------
     def start_thread(self) -> None:
@@ -771,12 +808,24 @@ class Engine:
                     "mark": mark, "marked_pnl": mpnl,
                 }
         unrealized_sum = sum_marked - realized_sum
+        day_ago = now - 86400
+        l24_sig = self._con.execute("SELECT COUNT(*) c FROM signals WHERE ts > ?", (day_ago,)).fetchone()["c"]
+        l24_tr = self._con.execute("SELECT COUNT(*) c FROM trades WHERE opened_ts > ?", (day_ago,)).fetchone()["c"]
+        l24_cl = self._con.execute(
+            "SELECT COUNT(*) c, COALESCE(SUM(pnl), 0) s FROM trades WHERE status='closed' AND exit_ts > ?", (day_ago,)
+        ).fetchone()
+        last24h = {
+            "signals": int(l24_sig or 0), "trades": int(l24_tr or 0),
+            "closed": int(l24_cl["c"] or 0), "realized": float(l24_cl["s"] or 0.0),
+            "realized_usd": (float(l24_cl["s"] or 0.0) * usd) if usd else None,
+        }
 
         def _usd(v):
             return v * usd if (usd and v is not None) else None
 
         return {
             "now": now, "uptime_min": uptime_min, "polls": self.poll_count,
+            "last24h": last24h,
             "gram_usd": usd, "gram_rub": rates["gram_rub"], "rates_updated_ts": rates["updated_ts"],
             "realized_usd": _usd(realized_sum), "unrealized_usd": _usd(unrealized_sum),
             "sum_marked_usd": _usd(sum_marked), "avg_expected_usd": _usd(statistics.mean(exp_nets) if exp_nets else None),
@@ -893,5 +942,6 @@ def _locked(method):
     return wrapper
 
 
-for _name in ("poll_once", "stats", "portfolio_state", "report_text", "final_report", "rates"):
+for _name in ("poll_once", "stats", "portfolio_state", "report_text", "final_report", "rates",
+              "opportunities"):
     setattr(Engine, _name, _locked(getattr(Engine, _name)))

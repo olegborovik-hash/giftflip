@@ -58,7 +58,7 @@ def _users_info(db_path: str | Path) -> dict | None:
         con = sqlite3.connect(str(p), timeout=5)
         con.row_factory = sqlite3.Row
         try:
-            rows = [dict(r) for r in con.execute("SELECT telegram_id, username, role, status FROM users")]
+            rows = [dict(r) for r in con.execute("SELECT telegram_id, username, role, status, budget FROM users")]
         finally:
             con.close()
     except Exception:  # noqa: BLE001
@@ -72,7 +72,18 @@ def _users_info(db_path: str | Path) -> dict | None:
         "active": sum(1 for u in rows if u["status"] == "active"),
         "pending": sum(1 for u in rows if u["status"] == "pending"),
         "owner": owner_name,
+        "owner_budget": float(owner["budget"] or 0.0) if owner else 0.0,
     }
+
+
+def _partner_key_present(db_path: str | Path) -> bool:
+    """True if a Portals Partner key is present locally (file or env); key is never read."""
+    import os
+
+    if os.environ.get("PORTALS_PARTNER_TOKEN"):
+        return True
+    root = Path(db_path).resolve().parent.parent
+    return (root / ".secrets" / "portals_partner_token.txt").exists()
 
 
 def collect_state(db_path: str | Path) -> dict:
@@ -146,16 +157,45 @@ def collect_state(db_path: str | Path) -> dict:
             except (TypeError, ValueError):
                 return None
 
+        gram_usd, gram_rub = _meta_num("gram_usd"), _meta_num("gram_rub")
         recent_closed = sorted(closed_trades, key=lambda t: t["exit_ts"] or 0, reverse=True)[:30]
+        users_info = _users_info(db_path)
+        try:
+            last_poll_ts = float(meta_rows.get("last_poll_ts") or 0)
+        except (TypeError, ValueError):
+            last_poll_ts = 0.0
+        opps = []
+        try:
+            for r in q(
+                "SELECT s.id, s.ts, s.collection, s.model, s.backdrop, s.nft_id, s.entry AS sig_entry, "
+                "s.exit_ask, s.expected_net AS sig_expected, s.source, s.status, s.discount_pct, l.price AS live_price "
+                "FROM signals s JOIN lots l ON l.nft_id = s.nft_id AND l.gone_ts IS NULL AND l.last_seen_ts = ? "
+                "WHERE s.ts > ? AND s.status IN ('pending','filled') "
+                "ORDER BY s.expected_net DESC LIMIT 12",
+                (last_poll_ts, time.time() - 1800.0),
+            ):
+                price = float(r["live_price"] or r["sig_entry"] or 0)
+                exp = float(r["exit_ask"] or 0) * 0.98 - price
+                opps.append({
+                    **r, "price": price, "expected_now": exp,
+                    "expected_usd": exp * gram_usd if gram_usd else None,
+                    "age_min": round(max(0.0, (time.time() - (r["ts"] or time.time())) / 60.0), 1),
+                })
+            opps.sort(key=lambda x: -(x["expected_now"] or 0))
+        except Exception:  # noqa: BLE001
+            opps = []
         return {
             "equity_series": equity_series,
             "stress": stress_res,
             "reality": reality_res,
             "now": time.time(),
             "last_poll_ts": last_poll["m"] if last_poll else None,
-            "rates": {"gram_usd": _meta_num("gram_usd"), "gram_rub": _meta_num("gram_rub"),
+            "rates": {"gram_usd": gram_usd, "gram_rub": gram_rub,
                       "updated_ts": _meta_num("rates_updated_ts")},
-            "users": _users_info(db_path),
+            "users": users_info,
+            "live": {"key_present": _partner_key_present(db_path),
+                     "budget": (users_info or {}).get("owner_budget") or 0.0},
+            "opportunities": opps,
             "recent_closed": [{
                 "id": t["id"], "collection": t["collection"], "model": t["model"], "backdrop": t["backdrop"],
                 "entry": t["entry"], "exit_ask": t["exit_ask"], "exit_price": t["exit_price"], "pnl": t["pnl"],

@@ -35,13 +35,13 @@ TOKEN_FILE = ROOT / ".secrets" / "giftflip_bot_token.txt"
 
 VIEW_CMDS = {
     "start": "menu", "menu": "menu", "status": "status", "report": "report",
-    "positions": "positions", "top": "top", "collections": "collections",
+    "now": "now", "positions": "positions", "top": "top", "collections": "collections",
     "signals": "signals", "stress": "stress", "trades": "closed", "closed": "closed",
-    "reality": "reality", "profile": "profile", "help": "help",
+    "reality": "reality", "live": "live", "errors": "errors", "profile": "profile", "help": "help",
 }
 CALLBACK_KEYS = {
-    "menu", "status", "report", "positions", "top", "collections", "signals",
-    "stress", "closed", "reality", "profile", "help", "refresh",
+    "menu", "status", "report", "now", "positions", "top", "collections", "signals",
+    "stress", "closed", "reality", "live", "errors", "profile", "help", "refresh",
 }
 
 
@@ -154,6 +154,9 @@ def register_commands(bot: TgBot) -> None:
         {"command": "stress", "description": "Стресс-тест (худшие сценарии)"},
         {"command": "trades", "description": "Закрытые сделки"},
         {"command": "reality", "description": "Проверка реальности сделок"},
+        {"command": "now", "description": "Лучшие возможности сейчас"},
+        {"command": "live", "description": "Готовность live-пилота (Partner API)"},
+        {"command": "errors", "description": "Ошибки и сводка за 24 часа"},
         {"command": "profile", "description": "Профиль и доступ"},
         {"command": "users", "description": "Профили пользователей (владелец)"},
         {"command": "export", "description": "Экспорт CSV сделок и отчёта файлом"},

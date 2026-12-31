@@ -57,14 +57,15 @@ def _kb(rows: list[list[tuple[str, str]]]) -> dict:
 
 NAV = [
     [("📊 Статус", "status"), ("📈 Отчёт", "report")],
-    [("💼 Позиции", "positions"), ("🏆 Топ", "top")],
+    [("🔥 Сейчас", "now"), ("💼 Позиции", "positions")],
+    [("🏆 Топ", "top"), ("🧾 Сделки", "closed")],
     [("🗂 Коллекции", "collections"), ("📡 Сигналы", "signals")],
-    [("😱 Стресс-тест", "stress"), ("🧾 Сделки", "closed")],
-    [("🧪 Реальность", "reality"), ("👤 Профиль", "profile")],
-    [("🏠 Меню", "menu")],
+    [("😱 Стресс-тест", "stress"), ("🧪 Реальность", "reality")],
+    [("🚀 Live", "live"), ("👤 Профиль", "profile")],
+    [("🛠 Ошибки", "errors"), ("🏠 Меню", "menu")],
 ]
 NAV_BACK = [
-    [("🔄 Обновить", "refresh"), ("👤 Профиль", "profile"), ("🏠 Меню", "menu")],
+    [("🔄 Обновить", "refresh"), ("🔥 Сейчас", "now"), ("🏠 Меню", "menu")],
 ]
 
 
@@ -241,13 +242,101 @@ def signals(engine) -> tuple[str, dict]:
     return "\n".join(lines), _kb(NAV_BACK)
 
 
+def now_view(engine) -> tuple[str, dict]:
+    """Fresh still-listed opportunities for manual trading / paper alerts."""
+    s = engine.stats()
+    rate = s.get("gram_usd")
+    opps = engine.opportunities(limit=10)
+    lines = [
+        "🔥 <b>Лучшие возможности сейчас</b>",
+        "<blockquote>Свежие сигналы за последние 30 мин, лоты ещё в листинге. Для ручной покупки "
+        "в Portals (проверь цену перед покупкой!) или как paper-вход.</blockquote>",
+    ]
+    if not opps:
+        lines.append("Сейчас активных возможностей нет — подожди следующий опрос.")
+    for i, o in enumerate(opps, 1):
+        usd = f"{_usd_fmt(o['expected_usd'], 2, True)} · " if o.get("expected_usd") is not None else ""
+        lines.append(
+            f"{i}. <b>{esc(o['collection'][:18])}</b> {esc(o['model'][:12])}/{esc(o['backdrop'][:10])}\n"
+            f"   вход {o['price']:.2f} → цель {o['exit_ask']:.2f} · <b>{usd}{_f(o['expected_now'], 2, True)} GRAM</b> · "
+            f"диск. {_f(o['discount_pct'], 1)}% · {o['age_min']:.0f} мин"
+        )
+    l24 = s.get("last24h") or {}
+    if l24:
+        lines.append("")
+        lines.append(f"<i>За 24ч: сигналы {l24.get('signals', 0)} · сделки {l24.get('trades', 0)} · "
+                     f"закрыто {l24.get('closed', 0)} ({_both(l24.get('realized', 0.0), rate, True)})</i>")
+    return "\n".join(lines), _kb(NAV_BACK)
+
+
+def live_view(engine, ctx: dict | None = None) -> tuple[str, dict]:
+    """Live-pilot readiness checklist (no real orders are placed)."""
+    from .live import load_partner_token
+
+    prof = (ctx or {}).get("profile") or {}
+    budget = prof.get("budget") or 50.0
+    rate = engine.rates().get("gram_usd")
+    has_key = bool(load_partner_token())
+    budget_usd = f" (≈ ${budget * rate:.0f})" if rate else ""
+    lines = [
+        "🚀 <b>Live-пилот (Portals Partner API)</b>",
+        "<blockquote>Реальных сделок без вашего подтверждения нет. Что готово и что осталось:</blockquote>",
+        ("✅" if has_key else "⬜") + f" Ключ Partner API: <b>{'найден' if has_key else 'не найден'}</b> "
+        "<i>(.secrets/portals_partner_token.txt)</i>",
+        "⬜ Write-доступ: включить на странице Partner API в mini app; заработает <b>через 24 ч</b> "
+        "(депозит это не ускоряет — включи тумблер заранее)",
+        "⬜ Free-план: аккаунт &gt; 7 дней · действие за 14 дней (депозит считается) · баланс ≥ 10 GRAM",
+        f"💼 Бюджет пилота: <b>{budget:.0f} GRAM</b>{budget_usd}",
+        "🛡 Лимиты live.py: max-budget 50 GRAM · max-positions 3 · цена покупки ограничена · листинг по цели",
+        "",
+        "<b>Порядок:</b>",
+        "1️⃣ Partner API (mini app) → скопировать ключ → включить write (таймер 24 ч)",
+        "2️⃣ Ключ в <code>.secrets/portals_partner_token.txt</code> (не в чат!)",
+        "3️⃣ Пока идут 24 ч: можно торговать вручную по «🔥 Сейчас»",
+        "4️⃣ После активации write: dry-run, затем live по вашему подтверждению",
+        "",
+        "<i>Ручная торговля в Portals доступна сразу после депозита: «🔥 Сейчас» показывает, что видит бот.</i>",
+    ]
+    return "\n".join(lines), _kb(NAV_BACK)
+
+
+def errors(engine) -> tuple[str, dict]:
+    """Recent errors/warnings + 24h activity summary."""
+    s = engine.stats()
+    rate = s.get("gram_usd")
+    l24 = s.get("last24h") or {}
+    ev = engine._con.execute(
+        "SELECT ts, kind, text FROM events WHERE kind IN ('error','warn') ORDER BY ts DESC LIMIT 15"
+    ).fetchall()
+    lines = [
+        "🛠 <b>Ошибки и сводка за 24 ч</b>",
+        f"За 24ч: сигналы <b>{l24.get('signals', 0)}</b> · сделки <b>{l24.get('trades', 0)}</b> · "
+        f"закрыто <b>{l24.get('closed', 0)}</b> · realized <b>{_both(l24.get('realized', 0.0), rate, True)}</b>",
+        "",
+    ]
+    if ev:
+        lines.append("<b>Последние ошибки/предупреждения:</b>")
+        for e in ev:
+            lines.append(
+                f"• {time.strftime('%d.%m %H:%M', time.localtime(e['ts']))} "
+                f"[{esc(e['kind'])}] {esc(str(e['text'])[:90])}"
+            )
+    else:
+        lines.append("✅ Ошибок и предупреждений в events нет.")
+    if s.get("last_error"):
+        lines.append(f"⚠️ last_error: <code>{esc(str(s['last_error'])[:120])}</code>")
+    return "\n".join(lines), _kb(NAV_BACK)
+
+
 HELP = (
     "🎁 <b>GiftFlip Monitor</b> — paper-мониторинг флипов подарков Portals.\n\n"
     "Кнопки меню — основной интерфейс. Команды:\n"
     "/menu — главное меню\n/status — статус\n/report — полный отчёт\n"
+    "/now — лучшие возможности сейчас (для ручного входа/алертов)\n"
     "/positions — открытые позиции\n/top — топ позиций\n/collections — коллекции\n"
     "/signals — последние сигналы\n/stress — стресс-тест (худшие сценарии)\n"
     "/trades — закрытые сделки\n/reality — проверка реальности сделок\n"
+    "/live — готовность live-пилота (Partner API)\n/errors — ошибки и сводка за 24 ч\n"
     "/profile — профиль и доступ\n/export — CSV сделок и отчёт файлом\n/help — справка\n\n"
     "<b>Владелец:</b> /users — все профили, /allow &lt;id&gt; — открыть доступ, "
     "/deny &lt;id&gt; — закрыть доступ, /budget &lt;id&gt; &lt;GRAM&gt; — лимит бюджета.\n\n"
@@ -415,6 +504,12 @@ def render(engine, key: str, ctx: dict | None = None) -> tuple[str, dict]:
         return reality(engine)
     if key == "profile":
         return profile(engine, ctx)
+    if key in ("now", "opportunities"):
+        return now_view(engine)
+    if key == "live":
+        return live_view(engine, ctx)
+    if key == "errors":
+        return errors(engine)
     if key == "help":
         return HELP, _kb(NAV)
     return menu(engine)
