@@ -347,6 +347,19 @@ def offers(engine, limit: int = 10) -> tuple[str, dict]:
             f"<b>{c['offer_price']:.2f}</b> (−{c['discount_pct']:.1f}%) · "
             f"<b>{_both(c['expected_net'], rate, True)}</b> · P12 {c['sale_prob_12h']*100:.0f}%"
         )
+    try:
+        tcs = engine.collection_offer_candidates(limit=5)
+    except Exception:  # noqa: BLE001
+        tcs = []
+    if tcs:
+        lines.append("")
+        lines.append("🎯 <b>Collection offers (model/backdrop)</b>")
+        for i, c in enumerate(tcs, 1):
+            lines.append(
+                f"{i}. {esc(str(c['collection'])[:16])} {esc(str(c['model'])[:12])}/{esc(str(c['backdrop'])[:10])} · "
+                f"A {c['A']:.2f} → бид <b>{c['bid']:.2f}</b> · маржа {c['margin']*100:.0f}% · "
+                f"P12 {c['sale_prob_12h']*100:.0f}%"
+            )
     po = engine.stats().get("paper_offers") or {}
     if po and (po.get("pending") or po.get("accepted") or po.get("expired")):
         pnl_usd = po.get("pnl")

@@ -855,3 +855,25 @@ paper_offers pending 10; signals 0/events 0). (5) Скорость подтве�
 теперь с бюджетом/резервом: `max_budget`, `reserve_pct` (CLI 25%), каждый оффер = цена+0.01 сбор;
 лишние офферы → `skipped_budget`, halt при auth/>3 API-ошибках; тест (`30+30+30` при бюджете 50 →
 1 planned + 2 skipped_budget).
+
+**02.01.2027 ~00:15–00:30 (пользователь: «почему оба нужен один просто тактики соедини»):**
+отдельный процесс `portals-bot` остановлен (pid 65548), его тактики перенесены в основной
+`giftflip` (один бот): (1) **crossed book** — `engine._crossed_book_signals`: по 2 коллекции/опрос
+по кругу читает GET `/collection-offers/{cid}/all` scope=broad+trait через read-only Partner-клиент
+(без POST), матчит scope (model/backdrop/symbol) к листингам, `profit = offer×(1−fee) − price − 0.01`,
+порог `max(1 GRAM, 4%)`, учитывает `available_nfts` (оффер ёмкостью 1 не закрывает 2 лота),
+`source="crossed_book"`, `signals.offer_id`; `_open_trade` для crossed_book сразу закрывает сделку
+(`status='closed'`, `exit_price=offer`, `pnl=expected_net`), fast_fill/резолвер вычитают 0.01 сбора.
+(2) **mispriced flips** — `engine._mispriced_signals`: по снапшоту топ-50 + подтверждённым продажам
+(`sales`, 14 дн) считается `fair = медиана` сопоставимых наблюдений той же связки model+backdrop
+(≥`min_comparable_sales=3`, отсев другого символа, отказ если флор коллекции падает >2%);
+покупка при `price ≤ fair×(1−0.25)`, цель `min(fair, cheapest_other)×0.995`, `source="mispriced_flip"`.
+(3) **trait-aware collection offers** — `engine.collection_offer_candidates()`: по трейтам
+`(model, backdrop)` из снапшота `A = min цена листинга`, `bid = floor2(A×(1−fee−0.15))`, кэп `0.88A`,
+минимум 0.5 GRAM, маржа ≥10%; добавлено в `/offers` (блок «Collection offers (model/backdrop)»).
+(4) `live.py`: кандидаты с `accept_offer_id` после покупки сразу усыновляются в оффер
+(`accept_collection_offer` → результат `bought_accepted`) вместо листинга. (5) Новый тест
+`research/test_merged_tactics.py` (crossed 10→15 offer → closed pnl 4.69; mispriced 10→17.91 exp 7.55;
+trait offer A=10→bid 8.30 margin 15%) — OK; все тесты + verify_all ALL PASS. `Config.sales_sync`
+теперь по умолчанию False (runner включает `--sales-sync`), чтобы unit-тесты не ходили в сеть.
+Раннер giftflip перезапущен супервизором (новый pid) — единый бот работает.

@@ -86,6 +86,15 @@ def _ts() -> float:
     return time.time()
 
 
+def _median_dec(values: list[float]) -> float:
+    arr = sorted(values)
+    if not arr:
+        return 0.0
+    n = len(arr)
+    mid = n // 2
+    return arr[mid] if n % 2 else (arr[mid - 1] + arr[mid]) / 2.0
+
+
 def _iso_ts(value) -> float | None:
     if not value:
         return None
@@ -129,6 +138,15 @@ class Config:
     paper_offers: bool = True  # simulate lowball offers (0.5 GRAM target) and track acceptances from sales feed
     paper_offers_target: float = 0.5
     paper_offers_max_active: int = 10
+    # merged tactics (from portals-bot MVP): crossed book, trait collection offers, mispriced flips
+    crossed_book_enabled: bool = True
+    crossed_offers_per_poll: int = 2  # collections checked for best collection offers per poll (partner GET)
+    mispriced_flips_enabled: bool = True
+    min_flip_discount: float = 0.25
+    min_comparable_sales: int = 3
+    trait_offer_margin: float = 0.15
+    trait_min_margin: float = 0.10
+    trait_max_offers: int = 5
     max_model_hold_hours: float = 0.0  # deprecated (disappearance-based); see min_sale_prob_12h
     model_speed_min_events: int = 3
     model_speed_min_hours: float = 2.0
@@ -137,7 +155,7 @@ class Config:
     min_realizable_profit: float = 0.0  # expected_net * P_sale(12h) >= this (0 = off)
     floor_sale_boost: float = 4.0  # floor-zone lots sell faster than an average listing (calibrated later)
     sale_model_min_sales: int = 3  # min confirmed sales of a model in 24h to trust its own sale hazard
-    sales_sync: bool = True  # pull confirmed purchases from Partner market feed (read-only key)
+    sales_sync: bool = False  # pull confirmed purchases from Partner market feed (runner enables it)
     sales_every: int = 3  # polls between sales feed syncs
     dynamic_competition: bool = True  # derive competition rate from observed confirmed purchases of signal lots
     compete_min_samples: int = 30  # min matured signals before using the observed competition rate
@@ -162,6 +180,8 @@ class Engine:
         scols = {r["name"] for r in self._con.execute("PRAGMA table_info(signals)")}
         if "competitor_bought" not in scols:
             self._con.execute("ALTER TABLE signals ADD COLUMN competitor_bought INTEGER DEFAULT 0")
+        if "offer_id" not in scols:
+            self._con.execute("ALTER TABLE signals ADD COLUMN offer_id TEXT")
         # semantic cleanup: earlier versions logged upstream Portals 5xx failures as kind='error';
         # they are external failures -> reclassify as warn (history kept, engine error counter -> 0)
         self._con.execute(
@@ -521,6 +541,11 @@ class Engine:
                     "pair_depth": sum(1 for pr, _ in _arr if abs(pr - _p1) < 0.011), "turnover": _turn,
                     "sales_24h": _sales, "source": "floor_gap", "target_nft_id": _n2,
                 })
+        if cfg.mispriced_flips_enabled:
+            new_signals.extend(self._mispriced_signals(current_items, col_by_id, prev_col_floor,
+                                                       vwap_by_id, avg_by_id, now))
+        if cfg.crossed_book_enabled:
+            new_signals.extend(self._crossed_book_signals(now, current_items, col_by_id))
         for nid, it in current_items.items():
             price = float(it.get("price") or 0)
             model, backdrop = parse_pair(it)
@@ -710,11 +735,11 @@ class Engine:
             seen_new.add(sig["nft_id"])
             self._con.execute(
                 "INSERT INTO signals(ts,collection_id,collection,model,backdrop,nft_id,entry,exit_ask,"
-                "expected_net,discount_pct,pair_depth,turnover,sales_24h,source,target_nft_id) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "expected_net,discount_pct,pair_depth,turnover,sales_24h,source,target_nft_id,offer_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sig["ts"], sig["collection_id"], sig["collection"], sig["model"], sig["backdrop"], sig["nft_id"],
                  sig["entry"], sig["exit_ask"], sig["expected_net"], sig["discount_pct"], sig["pair_depth"],
-                 sig["turnover"], sig["sales_24h"], sig["source"], sig.get("target_nft_id")),
+                 sig["turnover"], sig["sales_24h"], sig["source"], sig.get("target_nft_id"), sig.get("offer_id")),
             )
         self.last_new_signals = new_signals
 
@@ -760,7 +785,8 @@ class Engine:
                             (now, f"price_up {sig['entry']}->{cur}", sid),
                         )
                         continue
-                    exp_new = sig["exit_ask"] * (1 - cfg.fee) - cur
+                    exp_new = (sig["exit_ask"] * (1 - cfg.fee) - cur
+                               - (0.01 if sig.get("source") == "crossed_book" else 0.0))
                     if exp_new < cfg.min_profit:
                         self._con.execute(
                             "UPDATE signals SET status='missed', resolved_ts=?, reason=? WHERE id=?",
@@ -815,7 +841,8 @@ class Engine:
             cur = float(it.get("price") or 0)
             if cur <= s["entry"] + 0.011:
                 # still available at the same or a lower price -> paper fill at the current ask
-                expected_new = s["exit_ask"] * (1 - cfg.fee) - cur
+                expected_new = (s["exit_ask"] * (1 - cfg.fee) - cur
+                                - (0.01 if s.get("source") == "crossed_book" else 0.0))
                 if expected_new < cfg.min_profit:
                     self._con.execute(
                         "UPDATE signals SET status='missed', resolved_ts=?, reason=? WHERE id=?",
@@ -1286,6 +1313,230 @@ class Engine:
         out.sort(key=lambda x: (-x["realizable_profit"], x["discount_pct"]))
         return out[: max(0, limit)]
 
+    def collection_offer_candidates(self, limit: int = 8) -> list[dict]:
+        """Trait-aware collection offers: bid slightly below the cheapest listing of a specific
+        (model, backdrop) trait, so resale at the trait floor nets >= trait_offer_margin."""
+        if not self.last_poll_ts:
+            return []
+        rows = self._con.execute(
+            "SELECT nft_id, collection_id, collection, model, backdrop, number, price FROM lots "
+            "WHERE last_seen_ts=? AND gone_ts IS NULL ORDER BY price ASC", (self.last_poll_ts,),
+        ).fetchall()
+        by_col: dict[str, dict[tuple[str, str], dict]] = {}
+        for r in rows:
+            try:
+                p = float(r["price"] or 0)
+            except (TypeError, ValueError):
+                continue
+            if p <= 0:
+                continue
+            d = by_col.setdefault(r["collection_id"], {})
+            key = (r["model"], r["backdrop"])
+            if key not in d:
+                d[key] = {"A": p, "ask": p, "nft_id": r["nft_id"], "collection": r["collection"],
+                          "model": r["model"], "backdrop": r["backdrop"], "number": r["number"]}
+        out: list[dict] = []
+        now = _ts()
+        for cid, traits in by_col.items():
+            plans = []
+            for (model, backdrop), t in traits.items():
+                a = t["A"]
+                cap = math.floor(a * 0.88 * 100.0 + 1e-9) / 100.0
+                if cap < 0.5:
+                    continue
+                bid = math.floor(a * (1 - self.cfg.fee - self.cfg.trait_offer_margin) * 100.0 + 1e-9) / 100.0
+                bid = min(bid, cap)
+                bid = max(0.5, bid)
+                if bid > cap or bid >= t["ask"]:
+                    continue
+                margin = (a * (1 - self.cfg.fee) - bid) / a if a else 0.0
+                if margin < self.cfg.trait_min_margin:
+                    continue
+                sp = self.sale_probabilities(cid, model, now)
+                plans.append({
+                    "collection_id": cid, "collection": t["collection"], "model": model, "backdrop": backdrop,
+                    "number": t["number"], "nft_id": t["nft_id"], "ask": t["ask"], "A": a, "bid": bid,
+                    "margin": margin, "expected_net": a * (1 - self.cfg.fee) - bid - 0.01,
+                    "sale_prob_12h": sp["prob_12h"],
+                })
+            plans.sort(key=lambda x: (-x["A"], -x["margin"]))
+            out.extend(plans[: self.cfg.trait_max_offers])
+        out.sort(key=lambda x: (-(x["expected_net"] * max(0.01, x["sale_prob_12h"])), -x["A"]))
+        return out[: max(0, limit)]
+
+    def _mispriced_signals(self, current_items: dict, col_by_id: dict, prev_col_floor: dict,
+                           vwap_by_id: dict, avg_by_id: dict, now: float) -> list[dict]:
+        cfg = self.cfg
+        out: list[dict] = []
+        rows = self._con.execute(
+            "SELECT collection_id, model, backdrop, symbol, price FROM sales WHERE ts > ?",
+            (now - 14 * 86400.0,),
+        ).fetchall()
+        sales_by: dict[tuple[str, str, str], list[tuple[float, str]]] = {}
+        for r in rows:
+            try:
+                p = float(r["price"] or 0)
+            except (TypeError, ValueError):
+                continue
+            if p > 0:
+                sales_by.setdefault((r["collection_id"], r["model"], r["backdrop"]), []).append(
+                    (p, str(r["symbol"] or "?")))
+        by_col: dict[str, dict[tuple[str, str], list[tuple[float, str, dict]]]] = {}
+        for nid, it in current_items.items():
+            cid = it.get("collection_id")
+            try:
+                p = float(it.get("price") or 0)
+            except (TypeError, ValueError):
+                continue
+            if p <= 0:
+                continue
+            m, b = parse_pair(it)
+            by_col.setdefault(cid, {}).setdefault((m, b), []).append((p, nid, it))
+        for cid, traits in by_col.items():
+            col = col_by_id.get(cid, {})
+            sales24 = int(col.get("sales_24h_count") or 0)
+            if sales24 < cfg.min_sales_24h:
+                continue
+            listed = int(col.get("listed_count") or 0)
+            turn = (sales24 / listed) if listed else 0.0
+            if turn < cfg.min_turnover:
+                continue
+            pf = prev_col_floor.get(cid)
+            cur_floor = float(col.get("floor_price") or 0)
+            if pf and cur_floor and cur_floor < pf * 0.98:
+                continue  # collection floor is falling -> no mispriced flips
+            refs = [v for v in (vwap_by_id.get(cid), avg_by_id.get(cid)) if v and v > 0]
+            for (model, backdrop), lots in traits.items():
+                lots_sorted = sorted(lots, key=lambda x: x[0])
+                price0, nid0, it0 = lots_sorted[0]
+                others = [p for p, _, _ in lots_sorted[1:]]
+                srows = sales_by.get((cid, model, backdrop), [])
+                comp_prices = others + [p for p, _ in srows]
+                if len(comp_prices) < cfg.min_comparable_sales:
+                    continue
+                cand_sym = parse_symbol(it0)
+                comp_syms = [parse_symbol(x[2]) for x in lots_sorted[1:]] + [s for _, s in srows]
+                if comp_syms and len(set(comp_syms)) == 1 and comp_syms[0] != cand_sym:
+                    continue  # cheaper because of a different symbol, not a mispriced trait
+                fair = _median_dec(comp_prices)
+                if fair <= 0 or price0 > fair * (1 - cfg.min_flip_discount):
+                    continue
+                cheapest_other = min(others) if others else fair
+                target = math.floor(min(fair, cheapest_other) * 0.995 * 100.0 + 1e-9) / 100.0
+                expected = target * (1 - cfg.fee) - price0
+                if expected < cfg.min_profit:
+                    continue
+                if refs and target > min(refs) * cfg.max_exit_to_vwap:
+                    continue
+                sp = self.sale_probabilities(cid, model, now)
+                if cfg.min_sale_prob_12h > 0 and sp["prob_12h"] < cfg.min_sale_prob_12h:
+                    continue
+                if cfg.min_realizable_profit > 0 and expected * sp["prob_12h"] < cfg.min_realizable_profit:
+                    continue
+                if self._signal_exists(nid0, price0):
+                    continue
+                out.append({
+                    "ts": now, "collection_id": cid, "collection": col.get("name", "?"), "model": model,
+                    "backdrop": backdrop, "nft_id": nid0, "entry": price0, "exit_ask": target,
+                    "expected_net": expected, "discount_pct": (1 - price0 / (target + 0.01)) * 100,
+                    "pair_depth": len(lots_sorted), "turnover": turn, "sales_24h": sales24,
+                    "source": "mispriced_flip", "target_nft_id": None,
+                })
+                if len(out) >= 5:
+                    return out
+        return out
+
+    def _crossed_book_signals(self, now: float, current_items: dict, col_by_id: dict) -> list[dict]:
+        """Buy a listing cheaper than the best active collection offer and immediately sell into it.
+        Uses READ-ONLY Partner GET /collection-offers/{id}/all (no POST) on a rotating subset."""
+        cfg = self.cfg
+        client = self._get_sales_client()
+        if client is None or not col_by_id:
+            return []
+        cids = list(col_by_id.keys())
+        n = max(1, min(cfg.crossed_offers_per_poll, len(cids)))
+        start = (self.poll_count * n) % len(cids)
+        picked = [cids[(start + i) % len(cids)] for i in range(n)]
+        offers_by_col: dict[str, list[dict]] = {}
+        for cid in picked:
+            offs: list[dict] = []
+            for scope in ("broad", "trait"):
+                try:
+                    data = client.collection_offers(cid, scope=scope, limit=100, offset=0) or {}
+                except Exception:  # noqa: BLE001
+                    continue
+                for raw in data.get("offers") or []:
+                    if raw.get("status") not in (None, "pending"):
+                        continue
+                    try:
+                        avail = raw.get("available_nfts")
+                        avail_i = int(avail if avail is not None else (raw.get("max_nfts") or 1))
+                        if avail_i <= 0:
+                            continue
+                        amt = float(raw.get("amount") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if amt <= 0:
+                        continue
+                    sc = raw.get("scope") or {}
+                    offs.append({"id": raw.get("id"), "amount": amt, "avail": avail_i,
+                                 "models": list(sc.get("models") or []),
+                                 "backdrops": list(sc.get("backdrops") or []),
+                                 "symbols": list(sc.get("symbols") or [])})
+            offers_by_col[cid] = offs
+        remaining: dict[str, int] = {o["id"]: o["avail"] for offs in offers_by_col.values() for o in offs}
+        out: list[dict] = []
+        for nid, it in current_items.items():
+            cid = it.get("collection_id")
+            offs = offers_by_col.get(cid)
+            if not offs:
+                continue
+            try:
+                price = float(it.get("price") or 0)
+            except (TypeError, ValueError):
+                continue
+            if price <= 0:
+                continue
+            col = col_by_id.get(cid, {})
+            sales24 = int(col.get("sales_24h_count") or 0)
+            if sales24 < cfg.min_sales_24h:
+                continue
+            listed = int(col.get("listed_count") or 0)
+            turn = (sales24 / listed) if listed else 0.0
+            if turn < cfg.min_turnover:
+                continue
+            model, backdrop = parse_pair(it)
+            symbol = parse_symbol(it)
+            best = None
+            for o in offs:
+                if remaining.get(o["id"], o["avail"]) <= 0:
+                    continue
+                if o["models"] and model not in o["models"]:
+                    continue
+                if o["backdrops"] and backdrop not in o["backdrops"]:
+                    continue
+                if o["symbols"] and symbol not in o["symbols"]:
+                    continue
+                if best is None or o["amount"] > best["amount"]:
+                    best = o
+            if best is None:
+                continue
+            profit = best["amount"] * (1 - cfg.fee) - price - 0.01
+            if profit < max(1.0, price * 0.04):
+                continue
+            if self._signal_exists(nid, price):
+                continue
+            remaining[best["id"]] = remaining.get(best["id"], best["avail"]) - 1
+            out.append({
+                "ts": now, "collection_id": cid, "collection": col.get("name", "?"), "model": model,
+                "backdrop": backdrop, "nft_id": nid, "entry": price, "exit_ask": best["amount"],
+                "expected_net": profit, "discount_pct": (1 - price / best["amount"]) * 100 if best["amount"] else 0,
+                "pair_depth": 1, "turnover": turn, "sales_24h": sales24,
+                "source": "crossed_book", "target_nft_id": None, "offer_id": best["id"],
+            })
+        out.sort(key=lambda x: -x["expected_net"])
+        return out[:10]
+
     def _signal_exists(self, nft_id: str, entry: float) -> bool:
         # a lot can be bought only once: never signal an nft that already has a paper trade
         if self._con.execute("SELECT 1 FROM trades WHERE nft_id=? LIMIT 1", (nft_id,)).fetchone():
@@ -1352,7 +1603,7 @@ class Engine:
         delay_h = random.Random(sig["id"] * 7919 + 17).expovariate(lam)
         delay_h = min(max(delay_h, 0.05), 72.0)
         probs = [1 - math.exp(-lam * h) for h in (1, 6, 24, 72)]
-        self._con.execute(
+        cur = self._con.execute(
             "INSERT INTO trades(signal_id,collection_id,collection,model,backdrop,nft_id,entry,exit_ask,"
             "expected_net,fee,opened_ts,scheduled_exit_ts,status,mark,mark_ts,lam,prob_1h,prob_6h,prob_24h,"
             "prob_72h,target_nft_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -1363,6 +1614,13 @@ class Engine:
                 sig.get("target_nft_id"),
             ),
         )
+        if sig.get("source") == "crossed_book":
+            # buy + instant sell into the matched collection offer: trade closes immediately
+            self._con.execute(
+                "UPDATE trades SET status='closed', scheduled_exit_ts=?, exit_ts=?, exit_price=?, pnl=?, "
+                "mark=?, mark_ts=? WHERE id=?",
+                (now, now, sig["exit_ask"], sig["expected_net"], sig["exit_ask"], now, cur.lastrowid),
+            )
 
     def _manage_trades(self, now: float, current_pairs: dict) -> None:
         for t in [dict(r) for r in self._con.execute("SELECT * FROM trades WHERE status='open'")]:

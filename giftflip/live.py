@@ -67,14 +67,19 @@ def load_candidates(path: str | Path) -> list[dict]:
             exit_d = Decimal(str(exit_ask)) - TICK if r.get("f2") is not None else Decimal(str(exit_ask))
         except Exception:  # noqa: BLE001
             continue
-        out.append({
+        item = {
             "nft_id": nft_id,
             "entry": entry_d,
             "exit_ask": exit_d,
             "collection": r.get("collection", "?"),
             "model": r.get("model", "?"),
             "backdrop": r.get("backdrop", "?"),
-        })
+        }
+        if r.get("accept_offer_id"):
+            item["accept_offer_id"] = str(r["accept_offer_id"])
+        if r.get("collection_id"):
+            item["collection_id"] = str(r["collection_id"])
+        out.append(item)
     return out
 
 
@@ -339,6 +344,10 @@ def run(
             if halt["flag"]:
                 return rec, "halted_api_errors", None
             try:
+                if ev.get("accept_offer_id"):
+                    # crossed book: instantly sell into the matched collection offer
+                    partner.accept_collection_offer(ev["accept_offer_id"], _fmt_money(ev["exit_ask"]), [ev["nft_id"]])
+                    return rec, "bought_accepted", _fmt_money(ev["exit_ask"])
                 partner.list_nft(ev["nft_id"], price=_fmt_money(ev["exit_ask"]))
                 return rec, "bought_listed", _fmt_money(ev["exit_ask"])
             except PartnerError as exc:
