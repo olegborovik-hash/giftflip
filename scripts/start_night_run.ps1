@@ -8,9 +8,10 @@ param(
     [int]$WebappPort = 8787,
     [int]$Interval = 4,
     [int]$NotifyInterval = 120,
-    [double]$MaxHoldHours = 12,
     [int]$HighTicketSlots = 4,
-    [double]$MaxCollectionFloor = 80
+    [double]$MaxCollectionFloor = 80,
+    [double]$MinSaleProb12h = 0.25,
+    [double]$MinRealizableProfit = 0
 )
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -30,7 +31,8 @@ $argList = @(
     "--pair-ttl", "900",
     "--max-gap-ratio", "1.5",
     "--max-exit-to-vwap", "1.5",
-    "--max-hold-hours", "$MaxHoldHours",
+    "--min-sale-prob-12h", "$MinSaleProb12h",
+    "--min-realizable-profit", "$MinRealizableProfit",
     "--high-ticket-slots", "$HighTicketSlots",
     "--high-ticket-min-floor", "12.0",
     "--max-collection-floor", "$MaxCollectionFloor",

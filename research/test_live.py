@@ -177,7 +177,67 @@ mprec = manage_positions(pub_sold, now=time.time(), journal_path=mj)
 assert mprec[0]["event"] == "sold_or_gone", mprec
 print("manage step-down ok:", mp.calls)
 
-for f in (JOURNAL, JOURNAL2, mj):
+# 7) risk rules: reserve %, daily loss stop, best broad collection bid, stop-loss listing
+from giftflip.live import best_broad_bid
+
+jres = "data/_test_live_reserve.jsonl"
+jloss = "data/_test_live_loss.jsonl"
+for f in (jres, jloss):
+    try:
+        os.remove(f)
+    except OSError:
+        pass
+# reserve 90% of 100 GRAM -> spendable 10 -> n1 (9.2) fits; reserve 95% -> 5 -> nothing
+r = run(cands[:1], live=False, public=pub, journal_path=jres, max_budget=Decimal("100"), reserve_pct=90.0)
+assert [x["result"] for x in r] == ["planned"], r
+r = run(cands[:1], live=False, public=pub, journal_path=jres, max_budget=Decimal("100"), reserve_pct=95.0)
+assert r == [], r
+# daily loss stop: realized -10 today on 100 budget -> -10% <= -5% -> no new buys
+with open(jloss, "w", encoding="utf-8") as fh:
+    fh.write(json.dumps({"ts": time.time(), "kind": "sell", "pnl": "-10", "nft_id": "old"}) + "\n")
+r = run(cands[:1], live=False, public=pub, journal_path=jloss, max_budget=Decimal("100"), daily_loss_stop_pct=5.0)
+assert r == [], r
+with open(jloss, encoding="utf-8") as fh:
+    assert "daily_loss_stop" in fh.read()
+print("risk rules ok: reserve 90/95% and daily loss stop -5%")
+
+
+class FakeBidPartner:
+    def collection_offers(self, collection_id, scope="broad", limit=20, offset=0):
+        return {"offers": [
+            {"id": "o1", "amount": "34.12", "available_nfts": 1, "status": "pending"},
+            {"id": "o2", "amount": "40.00", "available_nfts": 0, "status": "pending"},
+            {"id": "o3", "amount": "36.50", "available_nfts": 2, "status": "pending"},
+        ]}
+
+
+bb = best_broad_bid(FakeBidPartner(), "C")
+assert bb["offer_id"] == "o3" and bb["amount"] == Decimal("36.50") and bb["net"] == Decimal("36.50") * Decimal("0.98"), bb
+print("best broad bid ok:", bb)
+
+
+class FakeSLPublic:
+    def nft(self, nid):
+        return {"status": "listed", "price": "11.00", "collection_id": "c1",
+                "attributes": [{"type": "model", "value": "M"}, {"type": "backdrop", "value": "B"}]}
+
+    def pair_listings(self, collection_id, model, backdrop, limit=10, offset=0):
+        return {"results": [{"id": "other", "price": "10.00", "status": "listed"}]}
+
+
+jsl = "data/_test_live_sl.jsonl"
+try:
+    os.remove(jsl)
+except OSError:
+    pass
+with open(jsl, "w", encoding="utf-8") as fh:
+    fh.write(json.dumps({"ts": time.time(), "nft_id": "m1", "result": "bought_listed", "entry": "12.00",
+                         "exit_ask": "12.00", "list_price": "12.00"}) + "\n")
+sl = manage_positions(FakeSLPublic(), journal_path=jsl, now=time.time(), stop_loss_pct=10.0)
+assert sl and sl[0]["event"] == "stop_loss" and sl[0]["result"] == "would_stop_loss" and sl[0]["new_price"] == "9.99", sl
+print("stop-loss ok: floor 10.00 < entry 12.00*0.9 -> would_stop_loss at 9.99")
+
+for f in (JOURNAL, JOURNAL2, mj, jres, jloss, jsl):
     try:
         os.remove(f)
     except OSError:

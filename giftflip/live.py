@@ -185,6 +185,9 @@ def run(
     rps: float = 1.0,
     max_per_collection: int = 2,
     daily_budget: Decimal | None = None,
+    reserve_pct: float = 0.0,
+    daily_loss_stop_pct: float = 0.0,
+    max_api_errors: int = 3,
 ) -> list[dict]:
     """Evaluate candidates and either print the plan (dry-run) or execute it (live).
 
@@ -217,8 +220,33 @@ def run(
             except Exception:  # noqa: BLE001
                 pass
     slots = max(0, max_positions - existing_positions)
+    balance = None
+    if live and partner is not None:
+        try:
+            w = partner.wallet()
+            if isinstance(w, dict) and w.get("balance") is not None:
+                balance = Decimal(str(w["balance"]))
+        except Exception:  # noqa: BLE001
+            balance = None
+    if daily_loss_stop_pct > 0:
+        loss_today = Decimal("0")
+        for rec in _read_journal(journal_path):
+            if _parse_ts(rec.get("ts")) >= day_start and rec.get("pnl") is not None:
+                try:
+                    loss_today += Decimal(str(rec["pnl"]))
+                except Exception:  # noqa: BLE001
+                    pass
+        capital_ref = balance if balance is not None else max_budget
+        if loss_today <= -(capital_ref * Decimal(str(daily_loss_stop_pct)) / Decimal("100")):
+            _journal(journal_path, {"kind": "risk", "event": "daily_loss_stop",
+                                    "pnl_today": str(loss_today), "mode": "live" if live else "dry_run"})
+            return []
     daily_cap = max_budget if daily_budget is None else daily_budget
-    budget_left = min(max_budget, max(Decimal("0"), daily_cap - used_today))
+    spendable = max_budget
+    if reserve_pct > 0:
+        capital_ref = balance if balance is not None else max_budget
+        spendable = max(Decimal("0"), capital_ref - capital_ref * Decimal(str(reserve_pct)) / Decimal("100"))
+    budget_left = max(Decimal("0"), min(max_budget, spendable, daily_cap - used_today))
 
     # ---- select candidates (budget + positions + per-collection cap + optional pre-check) ----
     selected: list[dict] = []
@@ -301,12 +329,23 @@ def run(
         bought.append((rec, ev))
     if do_list and bought:
         # list bought lots in parallel; the partner client throttles starts by min_interval (1/rps)
+        halt = {"flag": False, "errors": 0}
+
+        def _auth_error(msg: str) -> bool:
+            return any(x in msg for x in ("401", "403", "READ_ONLY", "BANNED", "FREE_PLAN", "INVALID_KEY"))
+
         def _list_one(pair):
             rec, ev = pair
+            if halt["flag"]:
+                return rec, "halted_api_errors", None
             try:
                 partner.list_nft(ev["nft_id"], price=_fmt_money(ev["exit_ask"]))
                 return rec, "bought_listed", _fmt_money(ev["exit_ask"])
             except PartnerError as exc:
+                msg = str(exc)
+                halt["errors"] += 1
+                if _auth_error(msg) or halt["errors"] >= max(1, max_api_errors):
+                    halt["flag"] = True
                 return rec, f"bought_list_error: {exc}", None
 
         with ThreadPoolExecutor(max_workers=min(5, len(bought)), thread_name_prefix="gf-list") as ex:
@@ -314,6 +353,9 @@ def run(
                 rec["result"] = result
                 if list_price:
                     rec["list_price"] = list_price
+        if halt["flag"]:
+            _journal(journal_path, {"kind": "risk", "event": "halted_api_errors",
+                                    "errors": halt["errors"], "mode": "live" if live else "dry_run"})
     for rec, _ev in bought:
         _journal(journal_path, rec)
     return results
@@ -369,6 +411,28 @@ def run_offers(
     return out
 
 
+def best_broad_bid(partner, collection_id: str, fee: Decimal = Decimal("0.02")) -> dict | None:
+    """Highest active BROAD collection bid available now; net = amount * (1 - fee).
+    Used to compare BID_EXIT (instant sale into a bid) with ASK_EXIT (wait for a buyer)."""
+    data = partner.collection_offers(collection_id, scope="broad", limit=20) or {}
+    best = None
+    for o in data.get("offers") or []:
+        if o.get("status") not in (None, "pending"):
+            continue
+        try:
+            if int(o.get("available_nfts") or 0) <= 0:
+                continue
+            amt = Decimal(str(o.get("amount") or 0))
+        except Exception:  # noqa: BLE001
+            continue
+        if amt <= 0:
+            continue
+        net = amt * (Decimal(1) - fee)
+        if best is None or amt > best["amount"]:
+            best = {"offer_id": o.get("id"), "amount": amt, "net": net}
+    return best
+
+
 def _active_listings(journal_path: Path) -> dict[str, dict]:
     """Latest state of positions listed by this bot: nft_id -> {exit_ask, last_price, listed_ts}."""
     state: dict[str, dict] = {}
@@ -381,6 +445,7 @@ def _active_listings(journal_path: Path) -> dict[str, dict]:
         if rec.get("result") == "bought_listed":
             state[nid] = {
                 "nft_id": nid, "exit_ask": Decimal(str(rec.get("exit_ask"))),
+                "entry": Decimal(str(rec.get("entry"))) if rec.get("entry") is not None else None,
                 "last_price": Decimal(str(rec.get("list_price") or rec.get("exit_ask"))),
                 "listed_ts": _parse_ts(rec.get("ts")), "collection": rec.get("collection") or "?",
                 "steps_done": 0, "active": True,
@@ -414,6 +479,7 @@ def manage_positions(
     token: str | None = None,
     now: float | None = None,
     steps: tuple[tuple[float, float], ...] = STEP_STEPS,
+    stop_loss_pct: float = 0.0,
 ) -> list[dict]:
     """Step-down management for lots listed by this bot (uses only journal + public API in dry-run).
 
@@ -446,6 +512,45 @@ def manage_positions(
             out.append(rec)
             continue
         age_min = (now - st["listed_ts"]) / 60.0
+        # stop-loss: if the pair floor fell more than stop_loss_pct below entry, try to exit at
+        # the current floor (cannot guarantee a fill: NFT may keep falling or have no buyers)
+        stop_pct = Decimal(str(stop_loss_pct or 0))
+        if stop_pct > 0 and st.get("entry"):
+            floor_now = None
+            try:
+                full = public.nft(nid)
+                cid = full.get("collection_id")
+                if cid and hasattr(public, "pair_listings"):
+                    from .portals import parse_pair
+                    m, b = parse_pair(full)
+                    resp = public.pair_listings(cid, m, b, limit=10)
+                    asks = [
+                        Decimal(str(x.get("price"))) for x in resp.get("results", [])
+                        if x.get("status") in (None, "listed") and x.get("id") != nid
+                        and Decimal(str(x.get("price") or 0)) > 0
+                    ]
+                    if asks:
+                        floor_now = min(asks)
+            except Exception:  # noqa: BLE001
+                floor_now = None
+            entry = Decimal(str(st["entry"]))
+            if floor_now is not None and floor_now < entry * (Decimal(1) - stop_pct / Decimal("100")):
+                new_price = max(TICK, (floor_now - TICK).quantize(TICK, rounding=ROUND_DOWN))
+                rec = {"kind": "manage", "nft_id": nid, "event": "stop_loss", "age_min": round(age_min, 1),
+                       "entry": _fmt_money(entry), "floor": _fmt_money(floor_now),
+                       "new_price": _fmt_money(new_price), "mode": "live" if live else "dry_run"}
+                if not live:
+                    rec["result"] = "would_stop_loss"
+                    out.append(rec)
+                    continue
+                try:
+                    partner.list_nft(nid, price=_fmt_money(new_price))
+                    rec["result"] = "stop_loss_listed"
+                except PartnerError as exc:
+                    rec["result"] = f"stop_loss_error: {exc}"
+                _journal(journal_path, rec)
+                out.append(rec)
+                continue
         # next step not yet applied
         nxt = None
         for idx, (mins, cut) in enumerate(steps):
@@ -488,6 +593,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-positions", type=int, default=3, help="max concurrent positions incl. existing from journal")
     ap.add_argument("--max-per-collection", type=int, default=2)
     ap.add_argument("--daily-budget", type=float, default=0.0, help="max GRAM spent per 24h (0 = same as max-budget)")
+    ap.add_argument("--reserve-pct", type=float, default=25.0, help="free GRAM reserve kept untouched, %% of capital")
+    ap.add_argument("--daily-loss-stop", type=float, default=5.0, help="stop buying if realized PnL today <= -X%% of capital")
+    ap.add_argument("--stop-loss-pct", type=float, default=10.0, help="--manage: if pair floor drops X%% below entry, list at floor")
+    ap.add_argument("--max-api-errors", type=int, default=3, help="halt execution after N partner API errors")
     ap.add_argument("--fast", action="store_true", help="skip public pre-check in live mode (price cap in buy)")
     ap.add_argument("--rps", type=float, default=1.0, help="partner API requests/sec (free=1, paid=5/20)")
     ap.add_argument("--live", action="store_true", help="actually buy/list/offer (requires --confirm + token)")
@@ -498,7 +607,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.manage:
         recs = manage_positions(PortalsPublic(), journal_path=Path(args.journal), live=args.live,
-                                confirm=args.confirm, token=token)
+                                confirm=args.confirm, token=token, stop_loss_pct=args.stop_loss_pct)
         for r in recs:
             print("  ", r)
         return 0
@@ -528,6 +637,9 @@ def main(argv: list[str] | None = None) -> int:
         rps=args.rps,
         max_per_collection=args.max_per_collection,
         daily_budget=Decimal(str(args.daily_budget)) if args.daily_budget else None,
+        reserve_pct=args.reserve_pct,
+        daily_loss_stop_pct=args.daily_loss_stop,
+        max_api_errors=args.max_api_errors,
     ):
         print(f"  {r['result']:22} {r['nft_id']} {r['collection']} {r['model']}/{r['backdrop']} "
               f"entry {r['entry']} exit {r['exit_ask']} exp {r['expected_net']} ({r['availability']})")

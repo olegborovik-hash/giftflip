@@ -438,8 +438,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pair-ttl", type=float, default=900.0)
     parser.add_argument("--max-gap-ratio", type=float, default=1.5)
     parser.add_argument("--max-exit-to-vwap", type=float, default=1.5)
-    parser.add_argument("--max-hold-hours", type=float, default=12.0,
-                        help="only buy models whose estimated sale time <= this many hours (0 = off)")
+    parser.add_argument("--max-hold-hours", type=float, default=0.0,
+                        help="deprecated (disappearance-based), ignored; see --min-sale-prob-12h")
+    parser.add_argument("--min-sale-prob-12h", type=float, default=0.25,
+                        help="skip signals whose CONFIRMED-sale P(12h) is below this (0 = off)")
+    parser.add_argument("--min-realizable-profit", type=float, default=0.0,
+                        help="skip signals with expected_net * P_sale(12h) below this (0 = off)")
+    parser.add_argument("--sales-sync", dest="sales_sync", action="store_true", default=True,
+                        help="pull confirmed purchases from Partner market feed (read-only key)")
+    parser.add_argument("--no-sales-sync", dest="sales_sync", action="store_false")
     parser.add_argument("--hazard-mult", type=float, default=1.6,
                         help="lambda calibration multiplier (see research/calibrate_lambda.py)")
     parser.add_argument("--digest-min", type=float, default=30.0)
@@ -478,6 +485,9 @@ def main(argv: list[str] | None = None) -> int:
         max_exit_to_vwap=args.max_exit_to_vwap,
         hazard_mult=args.hazard_mult,
         max_model_hold_hours=args.max_hold_hours,
+        min_sale_prob_12h=args.min_sale_prob_12h,
+        min_realizable_profit=args.min_realizable_profit,
+        sales_sync=args.sales_sync,
     )
     (Path(args.db).parent).mkdir(parents=True, exist_ok=True)
     engine = Engine(args.db, cfg)

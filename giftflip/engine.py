@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import random
 import sqlite3
 import statistics
@@ -64,6 +66,11 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE TABLE IF NOT EXISTS target_lots (
   nft_id TEXT PRIMARY KEY, first_seen_ts REAL, last_seen_ts REAL, gone_ts REAL, last_status TEXT, price REAL
+);
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, created_at TEXT, nft_id TEXT, collection_id TEXT,
+  collection TEXT, model TEXT, backdrop TEXT, symbol TEXT, number INTEGER, price REAL,
+  UNIQUE(nft_id, created_at)
 );
 CREATE INDEX IF NOT EXISTS idx_lots_seen ON lots(last_seen_ts);
 CREATE INDEX IF NOT EXISTS idx_trades_status ON trades(status);
@@ -111,9 +118,18 @@ class Config:
     hazard_mult: float = 1.6  # λ calibration vs reality (research/calibrate_lambda.py: unlisted-proxy ×1.63 on 1h+6h)
     max_gap_ratio: float = 1.5  # ignore "too good" exits: exit_ask must be <= entry * max_gap_ratio
     max_exit_to_vwap: float = 1.5  # exit_ask must be <= VWAP(24h, real sales) * this
-    max_model_hold_hours: float = 12.0  # buy only models whose lots sell faster than this (est. hours; 0 = off)
-    model_speed_min_events: int = 3  # min disappeared lots in a model to trust its own speed estimate
-    model_speed_min_hours: float = 2.0  # min observed lot-hours in a model to trust its own speed estimate
+    max_model_hold_hours: float = 0.0  # deprecated (disappearance-based); see min_sale_prob_12h
+    model_speed_min_events: int = 3
+    model_speed_min_hours: float = 2.0
+    # confirmed-sales based liquidity (purchase actions only, NOT lot disappearances)
+    min_sale_prob_12h: float = 0.25  # skip signals whose confirmed-sale P(12h) is below this (0 = off)
+    min_realizable_profit: float = 0.0  # expected_net * P_sale(12h) >= this (0 = off)
+    floor_sale_boost: float = 4.0  # floor-zone lots sell faster than an average listing (calibrated later)
+    sale_model_min_sales: int = 3  # min confirmed sales of a model in 24h to trust its own sale hazard
+    sales_sync: bool = True  # pull confirmed purchases from Partner market feed (read-only key)
+    sales_every: int = 3  # polls between sales feed syncs
+    dynamic_competition: bool = True  # derive competition rate from observed confirmed purchases of signal lots
+    compete_min_samples: int = 30  # min matured signals before using the observed competition rate
 
 
 class Engine:
@@ -132,6 +148,9 @@ class Engine:
             tcols = {r["name"] for r in self._con.execute(f"PRAGMA table_info({table})")}
             if "target_nft_id" not in tcols:
                 self._con.execute(f"ALTER TABLE {table} ADD COLUMN target_nft_id TEXT")
+        scols = {r["name"] for r in self._con.execute("PRAGMA table_info(signals)")}
+        if "competitor_bought" not in scols:
+            self._con.execute("ALTER TABLE signals ADD COLUMN competitor_bought INTEGER DEFAULT 0")
         # semantic cleanup: earlier versions logged upstream Portals 5xx failures as kind='error';
         # they are external failures -> reclassify as warn (history kept, engine error counter -> 0)
         self._con.execute(
@@ -149,6 +168,7 @@ class Engine:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._pair_cache: dict[tuple[str, str, str], tuple[float, list[dict]]] = {}
+        self._sales_client = None
         self.poll_count = 0
         self.started_ts = _ts()
         lp = self._get_meta("last_poll_ts")
@@ -223,8 +243,8 @@ class Engine:
         except (TypeError, ValueError):
             last_poll = now
         rows = self._con.execute(
-            "SELECT s.id, s.ts, s.collection, s.model, s.backdrop, s.nft_id, s.entry AS sig_entry, s.exit_ask, "
-            "s.expected_net AS sig_expected, s.source, s.status, s.discount_pct, l.price AS live_price, "
+            "SELECT s.id, s.ts, s.collection_id, s.collection, s.model, s.backdrop, s.nft_id, s.entry AS sig_entry, "
+            "s.exit_ask, s.expected_net AS sig_expected, s.source, s.status, s.discount_pct, l.price AS live_price, "
             "l.number AS number "
             "FROM signals s JOIN lots l ON l.nft_id = s.nft_id AND l.gone_ts IS NULL AND l.last_seen_ts = ? "
             "WHERE s.ts > ? AND s.status IN ('pending', 'filled') "
@@ -238,10 +258,17 @@ class Engine:
             exp = float(d["exit_ask"] or 0) * (1 - self.cfg.fee) - price
             if exp < self.cfg.min_profit:
                 continue  # the deal is gone (price rose) or too thin after the 2% fee
+            sp = self.sale_probabilities(d["collection_id"], d["model"], now)
+            realizable = exp * sp["prob_12h"]
+            if self.cfg.min_realizable_profit > 0 and realizable < self.cfg.min_realizable_profit:
+                continue
             d["price"] = price
             d["expected_now"] = exp
             d["expected_usd"] = exp * rate if rate else None
             d["age_min"] = max(0.0, (now - float(d["ts"] or now)) / 60.0)
+            d["sale_prob_12h"] = sp["prob_12h"]
+            d["realizable_profit"] = realizable
+            d["sale_prob"] = sp
             out.append(d)
         return out
 
@@ -381,23 +408,28 @@ class Engine:
         self.collections = selected
         col_by_id = {c["id"]: c for c in selected}
 
-        # ---- model sale-speed filter: skip models whose lots linger (slow sales) ----
-        model_speed: dict[tuple[str, str], float] = (
-            self._model_speed(now) if cfg.max_model_hold_hours > 0 else {}
-        )
-        hold_cache: dict[tuple[str, str], float] = {}
+        # ---- confirmed-sales liquidity gate: P(sale within 12h) from CONFIRMED purchases,
+        # not from lot disappearances (delist / price change / withdraw are not sales) ----
+        if cfg.sales_sync and self.poll_count % max(1, cfg.sales_every) == 0:
+            self._sync_sales(now)
+        sale_prob_cache: dict[tuple[str, str], dict] = {}
 
-        def _hold_hours(cid: str, model: str) -> float:
+        def _sale_gate(cid: str, model: str, expected: float) -> dict | None:
             key = (cid, model)
-            if key not in hold_cache:
-                est = model_speed.get(key)
-                if est is None:
-                    # no model history yet: fall back to the collection hazard
-                    lam = self._hazard(cid)
-                    est = 1.0 / lam if lam > 0 else 999.0
-                hold_cache[key] = est
-            return hold_cache[key]
+            sp = sale_prob_cache.get(key)
+            if sp is None:
+                sp = self.sale_probabilities(cid, model, now)
+                sale_prob_cache[key] = sp
+            p12 = sp["prob_12h"]
+            if cfg.min_sale_prob_12h > 0 and p12 < cfg.min_sale_prob_12h:
+                return None
+            if cfg.min_realizable_profit > 0 and expected * p12 < cfg.min_realizable_profit:
+                return None
+            return sp
 
+        compete_rate = cfg.fast_fill_compete
+        if cfg.dynamic_competition:
+            compete_rate = self.competition_estimate(now)["rate"]
         slow_skipped = 0
 
         # 3. signals: new/price-dropped lots below previous pair floor; pair-gap candidates
@@ -417,9 +449,6 @@ class Engine:
             turnover = (int(col.get("sales_24h_count") or 0) / listed) if listed else 0.0
             if turnover < cfg.min_turnover:
                 continue
-            if cfg.max_model_hold_hours > 0 and _hold_hours(cid, model) > cfg.max_model_hold_hours:
-                slow_skipped += 1
-                continue
             row = self._con.execute("SELECT price, last_seen_ts FROM lots WHERE nft_id=?", (nid,)).fetchone()
             new_or_drop = row is None or (row["last_seen_ts"] != self.last_poll_ts and row["price"] > price + 0.005)
             # also catch a lot that was not in the previous poll's snapshot
@@ -435,6 +464,9 @@ class Engine:
                 continue
             vwap = vwap_by_id.get(cid)
             if vwap and exit_ask > vwap * cfg.max_exit_to_vwap:
+                continue
+            if _sale_gate(cid, model, expected) is None:
+                slow_skipped += 1
                 continue
             if self._signal_exists(nid, price):
                 continue
@@ -528,7 +560,7 @@ class Engine:
             turnover = (int(col.get("sales_24h_count") or 0) / listed) if listed else 0.0
             if turnover < cfg.min_turnover:
                 continue
-            if cfg.max_model_hold_hours > 0 and _hold_hours(cid, model) > cfg.max_model_hold_hours:
+            if _sale_gate(cid, model, expected) is None:
                 slow_skipped += 1
                 continue
             nid = lots[0]["id"]
@@ -628,8 +660,8 @@ class Engine:
                     # realistic competition: a rival bot may snatch the lot between our check and
                     # our buy; deterministic per signal (sid) so results are reproducible without
                     # making one unlucky nft_id always lose on every re-signal
-                    if cfg.fast_fill_compete > 0 and random.Random(
-                            f"compete:{sid}:{sig['nft_id']}").random() < cfg.fast_fill_compete:
+                    if compete_rate > 0 and random.Random(
+                            f"compete:{sid}:{sig['nft_id']}").random() < compete_rate:
                         self._con.execute(
                             "UPDATE signals SET status='missed', resolved_ts=?, reason='competition' WHERE id=?",
                             (now, sid),
@@ -755,6 +787,7 @@ class Engine:
         self.poll_count += 1
         self.last_poll_ts = now
         self._set_meta("last_poll_ts", repr(now))
+        self._set_meta("poll_count", str(self.poll_count))
         self._con.commit()
         t_end = time.monotonic()
         try:
@@ -848,6 +881,196 @@ class Engine:
             high.sort(key=lambda c: -_num(c, "day_volume"))
             extra = high[: cfg.high_ticket_slots]
         return core + extra
+
+    # --- confirmed sales (purchase actions only), sale probabilities, competition ---
+    def _get_sales_client(self):
+        """Read-only Partner API client for the market feed (confirmed purchases / bids)."""
+        if self._sales_client is not None:
+            return self._sales_client
+        if not self.cfg.sales_sync:
+            return None
+        token = os.environ.get("PORTALS_PARTNER_TOKEN", "").strip()
+        if not token:
+            try:
+                p = Path(__file__).resolve().parent.parent / ".secrets" / "portals_partner_token.txt"
+                token = p.read_text(encoding="utf-8").strip() if p.exists() else ""
+            except OSError:
+                token = ""
+        if not token:
+            return None
+        try:
+            from .portals_partner import PortalsPartner
+            self._sales_client = PortalsPartner(token, min_interval=1.5)
+        except Exception as exc:  # noqa: BLE001
+            self._event("warn", f"sales client init failed: {exc}")
+            self._sales_client = None
+        return self._sales_client
+
+    def _ingest_sale_actions(self, actions: list[dict], now: float) -> int:
+        added = 0
+        for a in actions:
+            if a.get("type") != "purchase":
+                continue
+            nft = a.get("nft") or {}
+            nid = nft.get("id")
+            created = str(a.get("created_at") or "")
+            ts = _iso_ts(created) or now
+            model, backdrop = parse_pair(nft) if nft else ("?", "?")
+            symbol = parse_symbol(nft) if nft else "?"
+            try:
+                price = float(a.get("amount") or nft.get("price") or 0)
+            except (TypeError, ValueError):
+                price = 0.0
+            cur = self._con.execute(
+                "INSERT OR IGNORE INTO sales(ts,created_at,nft_id,collection_id,collection,model,backdrop,"
+                "symbol,number,price) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (ts, created, nid, nft.get("collection_id"), nft.get("name"), model, backdrop, symbol,
+                 nft.get("external_collection_number"), price),
+            )
+            if cur.rowcount:
+                added += 1
+            # confirmed competitor purchase of a lot we signalled recently (within 30 min)
+            if nid:
+                self._con.execute(
+                    "UPDATE signals SET competitor_bought=1 WHERE nft_id=? AND ts <= ? AND ts >= ? "
+                    "AND COALESCE(competitor_bought,0)=0",
+                    (nid, ts, ts - 1800.0),
+                )
+        return added
+
+    def _sync_sales(self, now: float) -> int:
+        """Pulls confirmed purchases (market feed, READ-ONLY) into `sales`; never treats
+        disappearing lots as sales. Also lazily backfills one collection per sync."""
+        client = self._get_sales_client()
+        if client is None:
+            return 0
+        added = 0
+        try:
+            cursor = self._get_meta("sales_cursor")
+            if not cursor:
+                cursor = datetime.fromtimestamp(now - 30, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            resp = client.market_actions_after(cursor, limit=20)
+            added += self._ingest_sale_actions(resp.get("actions") or [], now)
+            nxt = resp.get("next")
+            if nxt:
+                self._set_meta("sales_cursor", str(nxt))
+                if not self._get_meta("sales_since"):
+                    self._set_meta("sales_since", repr(now))
+        except Exception as exc:  # noqa: BLE001
+            if "422" in str(exc) or "CURSOR_EXPIRED" in str(exc):
+                self._set_meta(
+                    "sales_cursor",
+                    datetime.fromtimestamp(now - 300, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                )
+        try:
+            done = set(json.loads(self._get_meta("sales_backfill_done") or "[]"))
+            pending = [c.get("id") for c in self.collections if c.get("id") and c.get("id") not in done]
+            if pending:
+                cid = pending[0]
+                resp2 = client.market_actions(collection_id=cid, limit=20)
+                added += self._ingest_sale_actions(resp2.get("actions") or [], now)
+                done.add(cid)
+                self._set_meta("sales_backfill_done", json.dumps(sorted(done)))
+        except Exception:  # noqa: BLE001
+            pass
+        if added:
+            self._con.commit()
+        return added
+
+    def _model_sales_stats(self, collection_id: str, model: str, now: float) -> dict | None:
+        sold = int(self._con.execute(
+            "SELECT COUNT(*) c FROM sales WHERE collection_id=? AND model=? AND ts > ?",
+            (collection_id, model, now - 86400.0),
+        ).fetchone()["c"] or 0)
+        if not self.last_poll_ts:
+            return None
+        snap = int(self._con.execute(
+            "SELECT COUNT(*) c FROM lots WHERE collection_id=? AND last_seen_ts=? AND gone_ts IS NULL",
+            (collection_id, self.last_poll_ts),
+        ).fetchone()["c"] or 0)
+        k = int(self._con.execute(
+            "SELECT COUNT(*) c FROM lots WHERE collection_id=? AND model=? AND last_seen_ts=? AND gone_ts IS NULL",
+            (collection_id, model, self.last_poll_ts),
+        ).fetchone()["c"] or 0)
+        if snap <= 0 or k <= 0:
+            return None
+        col = self._con.execute("SELECT listed FROM collections WHERE id=?", (collection_id,)).fetchone()
+        listed = float((col["listed"] if col else 0) or 0)
+        if listed <= 0:
+            return None
+        return {"sales": sold, "listed_est": max(1.0, k * listed / snap)}
+
+    def sale_probabilities(self, collection_id: str, model: str | None = None,
+                           now: float | None = None) -> dict:
+        """Real sale probability from CONFIRMED purchases (not lot disappearances):
+        P(sale within t) = 1 - exp(-lambda_sale * t), t = 30m, 1h, 3h, 6h, 12h."""
+        now = now if now is not None else _ts()
+        col = self._con.execute("SELECT sales_24h, listed FROM collections WHERE id=?", (collection_id,)).fetchone()
+        sales24 = float(col["sales_24h"] or 0) if col else 0.0
+        listed = float(col["listed"] or 0) if col else 0.0
+        lam = 0.0
+        source = "collection_sales"
+        events = sales24
+        if listed > 0 and sales24 > 0:
+            lam = (sales24 / 24.0) / listed * self.cfg.floor_sale_boost
+        if model:
+            m = self._model_sales_stats(collection_id, model, now)
+            if m and m["sales"] >= self.cfg.sale_model_min_sales and m["listed_est"] > 0:
+                lam = (m["sales"] / 24.0) / m["listed_est"] * self.cfg.floor_sale_boost
+                source = "model_sales"
+                events = float(m["sales"])
+        out: dict = {"lambda_h": lam, "source": source, "sales_24h": events}
+        for k, h in (("30m", 0.5), ("1h", 1.0), ("3h", 3.0), ("6h", 6.0), ("12h", 12.0)):
+            out[f"prob_{k}"] = (1.0 - math.exp(-lam * h)) if lam > 0 else 0.0
+        return out
+
+    def competition_estimate(self, now: float | None = None) -> dict:
+        """Competition rate: share of matured signals whose lot was CONFIRMED bought by someone
+        else within 30 min (from the sales feed). Falls back to the config value until enough
+        observations are collected."""
+        now = now if now is not None else _ts()
+        if not self.cfg.dynamic_competition:
+            return {"rate": self.cfg.fast_fill_compete, "source": "config", "sold": 0, "eligible": 0}
+        since = self._get_meta("sales_since")
+        try:
+            since_f = float(since) if since else now - 6 * 3600.0
+        except ValueError:
+            since_f = now - 6 * 3600.0
+        row = self._con.execute(
+            "SELECT COUNT(*) c, COALESCE(SUM(CASE WHEN competitor_bought=1 THEN 1 ELSE 0 END),0) s "
+            "FROM signals WHERE ts >= ? AND ts < ?", (since_f, now - 1800.0),
+        ).fetchone()
+        eligible = int(row["c"] or 0)
+        sold = int(row["s"] or 0)
+        if eligible < self.cfg.compete_min_samples:
+            return {"rate": self.cfg.fast_fill_compete, "source": "config", "sold": sold, "eligible": eligible}
+        rate = min(0.35, max(0.03, sold / eligible))
+        return {"rate": rate, "source": "observed", "sold": sold, "eligible": eligible}
+
+    def confirmed_sale_stats(self, now: float | None = None) -> dict:
+        """Empirical P(confirmed purchase within t) for our signals (needs sales feed)."""
+        now = now if now is not None else _ts()
+        since_raw = self._get_meta("sales_since")
+        try:
+            since_f = float(since_raw) if since_raw else 0.0
+        except ValueError:
+            since_f = 0.0
+        out: dict = {"since": since_f, "available": since_f > 0}
+        if since_f <= 0:
+            for k in ("30m", "1h", "3h", "6h", "12h"):
+                out[k] = {"eligible": 0, "sold": 0, "prob": None}
+            return out
+        for k, h in (("30m", 0.5), ("1h", 1.0), ("3h", 3.0), ("6h", 6.0), ("12h", 12.0)):
+            row = self._con.execute(
+                "SELECT COUNT(*) c, COALESCE(SUM(CASE WHEN EXISTS("
+                " SELECT 1 FROM sales x WHERE x.nft_id = s.nft_id AND x.ts > s.ts AND x.ts <= s.ts + ?"
+                ") THEN 1 ELSE 0 END),0) sold FROM signals s WHERE s.ts >= ? AND s.ts <= ?",
+                (h * 3600.0, since_f, now - h * 3600.0),
+            ).fetchone()
+            n = int(row["c"] or 0)
+            sold = int(row["sold"] or 0)
+            out[k] = {"eligible": n, "sold": sold, "prob": (sold / n) if n else None}
+        return out
 
     def _signal_exists(self, nft_id: str, entry: float) -> bool:
         # a lot can be bought only once: never signal an nft that already has a paper trade
@@ -1167,6 +1390,8 @@ class Engine:
             "open_marked_down": open_marked_down, "open_in_minus": open_in_minus,
             "worst_open": worst_open,
             "portfolios": port, "per_collection": per_col, "hazards": hazards,
+            "sale_stats": self.confirmed_sale_stats(now),
+            "competition": self.competition_estimate(now),
             "last_error": self.last_error,
         }
 

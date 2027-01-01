@@ -311,10 +311,14 @@ def now_view(engine, page: int = 1, page_size: int = 10) -> tuple[str, dict]:
         lines.append("Сейчас пусто — ждём следующий опрос." if page == 1 else "Дальше пусто.")
     base_idx = (page - 1) * page_size
     for i, o in enumerate(opps, base_idx + 1):
+        p12 = o.get("sale_prob_12h")
+        p12s = f" · P12 {p12*100:.0f}%" if p12 is not None else ""
+        rp = o.get("realizable_profit")
+        rps = f" · R {_both(rp, rate, True)}" if rp is not None else ""
         lines.append(
             f"{i}. <b>{lot_link(o['collection'], o.get('number'), o.get('nft_id'), 18)}</b> "
             f"{esc(o['model'][:10])}/{esc(o['backdrop'][:8])} · "
-            f"{o['price']:.2f}→{o['exit_ask']:.2f} · <b>{_both(o['expected_now'], rate, True)}</b> · {o['age_min']:.0f}м"
+            f"{o['price']:.2f}→{o['exit_ask']:.2f} · <b>{_both(o['expected_now'], rate, True)}</b>{p12s}{rps} · {o['age_min']:.0f}м"
         )
     l24 = s.get("last24h") or {}
     if page == 1 and l24:
@@ -384,7 +388,7 @@ GUIDE = (
     "• <b>Реальность</b> — сверка с рынком: судьба лотов, VWAP, цель.\n"
     "• <b>🔥 Сейчас</b> — лоты для ручной покупки в Portals.\n"
     "• <b>🚀 Live</b> — готовность реальной торговли.\n"
-    "• <b>Модели</b> — покупаю только быстро продающиеся (оценка по исчезновению лотов), залежавшиеся пропускаю.\n"
+    "• <b>Модели</b> — покупаю только быстро продающиеся: P12 — вероятность реальной продажи за 12 ч (по подтверждённым покупкам), R — ожидаемая прибыль с учётом P12.\n"
     "• <b>Ссылка</b> — нажми на название подарка с номером (#) — откроется его лот в Portals для покупки.\n"
     "• <b>Ошибка движка</b> — неожиданный сбой; 502/503 Portals ретраятся и пишутся как warn.\n"
     "• <b>🚨 Горячий сигнал</b> — пуш при возможности ≥ 2 GRAM.\n\n"
@@ -433,6 +437,14 @@ def reality(engine) -> tuple[str, dict]:
         lines.append(f"Цель F2: n={tf['n']} · исчезло {tf['gone']} ({sh}) · медиана {tf.get('median_delay_h')}ч")
     else:
         lines.append("Цель F2: пока нет данных")
+    ss = engine.confirmed_sale_stats()
+    if ss.get("available"):
+        parts = []
+        for k in ("30m", "1h", "3h", "6h", "12h"):
+            dd = ss[k]
+            if dd["eligible"]:
+                parts.append(f"{k} {dd['prob']*100:.0f}% ({dd['sold']}/{dd['eligible']})")
+        lines.append("Подтв. продажи сигналов: " + (" · ".join(parts) if parts else "копятся данные"))
     return "\n".join(lines), _kb(NAV_BACK)
 
 

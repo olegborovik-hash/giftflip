@@ -718,3 +718,49 @@ Snoop Dogg 12.3, Snoop Cigar 31.8, Toy Bear 54.5); ротация книг па�
 pid **58880**, раннер pid **39152** (19:03:11, 897 мин до 10:00 02.01, чистая БД, 86 GRAM, новые
 коллекции и ротация пар). Офферная тактика (collection-offer exit / unsecured bids) и feed-снайпинг —
 следующие кандидаты для live-исполнения после разблокировки write.
+
+**01.01.2027 ~19:10–20:05 (ревью пользователя: не путать исчезновение лота с продажей; проверить
+комиссии; F2 не гарантирует продажу → realizable_profit; динамическая конкуренция; защита капитала;
+ASK_EXIT vs BID_EXIT; критерии допуска к live; архитектура):** реализовано в рамках ревью:
+(1) **Подтверждённые продажи отдельно от исчезновений.** Новая таблица `sales` (только действия
+`purchase` из read-only Partner market feed `/market/actions/after` + lazy-бэкфилл
+`/market/actions/?collection_id=…` по одной коллекции за синк; `sales_sync` каждые 3 опроса,
+курсор в meta). `sale_probabilities()` считает P(продажи за 30м/1ч/3ч/6ч/12ч) = 1−exp(−λ·t) по
+ПОДТВЕРЖДЁННЫМ продажам: коллекция — `sales_24h_count/24/listed × floor_sale_boost (4.0)`;
+модель — если ≥3 подтверждённых продаж модели за 24ч из `sales` и оценка листингов модели из
+снапшота, иначе коллекция. Гейт сигналов вместо disappearance-фильтра: `min_sale_prob_12h=0.25`
+(`--min-sale-prob-12h`), `min_realizable_profit` (`--min-realizable-profit`); старый
+`max_hold_hours` помечен deprecated = 0. `confirmed_sale_stats()` — эмпирическая P(подтв. покупки
+сигнала за 30м/1ч/3ч/6ч/12ч) по нашим сигналам и `sales` (видна в `/reality`, stats, readiness).
+(2) **Комиссии проверены по `/market/config` + docs.portals.tg:** `commission=0.02` — только с
+продавца (из выручки продажи), покупатель 0%, `user_cashback=0`; `offer_fee=0.01` за постановку/
+изменение оффера (не возвращается); `withdrawal_fee=0.6` GRAM за вывод подарка (onchain
+`onchain_gifts.withdrawal_fee=0.01`, газ сети TON только onchain); внутренние buy/list/sell/offers —
+без сети. Пример 34.43→42.97: 42.97×0.98−34.43=7.68 GRAM — верно; для честного EV добавлен стресс
+'fees' (fee 3% + вывод 0.6) и readiness требует EV 'real' и 'fees' >0.
+(3) **`realizable_profit`:** в `opportunities()` и `/now` — `expected_now × P_sale(12h)` (плюс
+`P12`), в `/now` выводится `P12 XX% · R ...`; фильтр `min_realizable_profit` (0 = выкл).
+(4) **Динамическая конкуренция:** `competition_estimate()` — доля «созревших» (старше 30 мин)
+сигналов, чей лот ПОДТВЕРЖДЁННО куплен другим (покупка из feed в течение 30 мин после сигнала,
+`signals.competitor_bought=1`); при ≥30 наблюдениях rate = clamp(sold/eligible, 3%, 35%), иначе
+fallback `fast_fill_compete=0.12`; используется в fast_fill-coin (`compete:{sid}:{nft_id}`).
+(5) **Защита капитала (live.py + CLI):** `--reserve-pct 25` (свободный резерв, бюджет = min(max_budget,
+капитал−резерв, дневной лимит)), `--daily-loss-stop 5` (стоп покупок при реализованном PnL дня
+≤ −5% капитала, журнал `daily_loss_stop`), `--stop-loss-pct 10` в `--manage` (если флор пары упал
+>10% от входа — выставить по флору−0.01, событие `stop_loss`, продажа не гарантирована),
+`--max-api-errors 3` + мгновенный halt на auth/read-only/free-plan ошибки (`halted_api_errors`);
+max_positions=3, max_per_collection=2, daily_budget уже были. (6) **ASK_EXIT vs BID_EXIT:**
+`best_broad_bid()` (read-only `/collection-offers/{cid}/all?scope=broad`) + `research/bid_exit_scan.py`:
+на текущих возможностях (20:00) BID-цена ~floor−1–3% и ниже входа (напр. Xmas Stocking вход 8.99,
+ask-net 3.74, broad bid-net 8.51 → BID −0.48; Snoop Dogg вход 12.90, bid-net 11.83 → −1.07), поэтому
+для pair-gap входов ASK_EXIT выгоднее; BID_EXIT перспективен для покупок существенно ниже флора
+и как аварийный быстрый выход; добавлены `collection_offers`/`accept_collection_offer` в
+`PortalsPartner` (write-метод не вызывался). (7) **Критерии допуска к live:** `research/readiness.py`
+— trades ≥200, период ≥7 дн, realized>0, EV stress 'real' и 'fees' >0, error rate <1%, total incl
+stuck open >0; стоимость зависших считается по реальному портфелю капитала (`portfolio_state`,
+напр. 86 GRAM: open 7, cost 83.25, unrealized +24.86, total +26.16 на 20:00) — сейчас NOT READY
+(97 сделок, 0.04 дн — ожидаемо). (8) Тесты: `test_model_speed` переписан (подтв. продажи P12,
+model override, ingestion, dynamic competition), `test_live` (+reserve/daily loss/best bid/stop-loss),
+`test_universe`, `test_fast_fill`, `test_engine_unit`, `test_restart`, `test_ui`, `test_stress`,
+`test_filters`, `compileall` — OK. (9) Раннер перезапущен супервизором: pid **6772** (19:57:31,
+843 мин до 10:00 02.01): sales feed работает (1 продажа, 2 коллекции бэкфилла, poll'ы 37–49 с).

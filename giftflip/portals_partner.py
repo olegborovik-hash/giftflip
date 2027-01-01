@@ -98,6 +98,34 @@ class PortalsPartner:
     def owned_nfts(self, limit: int = 50, offset: int = 0) -> dict:
         return self._req("GET", "/nfts/owned", params={"limit": limit, "offset": offset}) or {}
 
+    # --- read-only market data (confirmed sales feed, collection bids) ----
+    def market_actions(self, collection_id: str | None = None, limit: int = 20, offset: int = 0) -> dict:
+        params: dict = {"limit": max(1, min(20, int(limit))), "offset": max(0, int(offset))}
+        if collection_id:
+            params["collection_id"] = collection_id
+        return self._req("GET", "/market/actions/", params=params) or {}
+
+    def market_actions_after(self, after: str, limit: int = 20) -> dict:
+        return self._req(
+            "GET", "/market/actions/after",
+            params={"after": after, "limit": max(1, min(20, int(limit)))},
+        ) or {}
+
+    def collection_offers(self, collection_id: str, scope: str = "broad", limit: int = 50,
+                          offset: int = 0) -> dict:
+        """Active collection offers (bids) for a collection: scope 'broad' or 'trait'."""
+        return self._req(
+            "GET", f"/collection-offers/{collection_id}/all",
+            params={"scope": scope, "limit": int(limit), "offset": int(offset)},
+        ) or {}
+
+    def accept_collection_offer(self, offer_id: str, amount: str, nft_ids: list[str]) -> dict:
+        """Sell nft_ids into a collection offer; amount must match the current offer price."""
+        return self._req(
+            "POST", f"/collection-offers/{offer_id}/accept",
+            {"amount": amount, "nft_ids": list(nft_ids)},
+        ) or {}
+
     # --- trading ---------------------------------------------------------
     def create_offer(self, nft_id: str, offer_price: str, expiration_days: int | None = 1) -> None:
         offer: dict = {"nft_id": nft_id, "offer_price": offer_price}
