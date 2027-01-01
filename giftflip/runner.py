@@ -422,6 +422,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pair-ttl", type=float, default=900.0)
     parser.add_argument("--max-gap-ratio", type=float, default=1.5)
     parser.add_argument("--max-exit-to-vwap", type=float, default=1.5)
+    parser.add_argument("--max-hold-hours", type=float, default=12.0,
+                        help="only buy models whose estimated sale time <= this many hours (0 = off)")
     parser.add_argument("--hazard-mult", type=float, default=1.6,
                         help="lambda calibration multiplier (see research/calibrate_lambda.py)")
     parser.add_argument("--digest-min", type=float, default=30.0)
@@ -456,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
         max_gap_ratio=args.max_gap_ratio,
         max_exit_to_vwap=args.max_exit_to_vwap,
         hazard_mult=args.hazard_mult,
+        max_model_hold_hours=args.max_hold_hours,
     )
     (Path(args.db).parent).mkdir(parents=True, exist_ok=True)
     engine = Engine(args.db, cfg)

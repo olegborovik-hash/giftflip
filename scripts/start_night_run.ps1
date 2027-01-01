@@ -7,7 +7,8 @@ param(
     [string]$Capitals = "50",
     [int]$WebappPort = 8787,
     [int]$Interval = 4,
-    [int]$NotifyInterval = 120
+    [int]$NotifyInterval = 120,
+    [double]$MaxHoldHours = 12
 )
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -27,6 +28,7 @@ $argList = @(
     "--pair-ttl", "900",
     "--max-gap-ratio", "1.5",
     "--max-exit-to-vwap", "1.5",
+    "--max-hold-hours", "$MaxHoldHours",
     "--capitals", $Capitals,
     "--webapp-port", "$WebappPort",
     "--db", $Db

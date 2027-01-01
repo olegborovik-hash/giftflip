@@ -107,6 +107,9 @@ class Config:
     hazard_mult: float = 1.6  # λ calibration vs reality (research/calibrate_lambda.py: unlisted-proxy ×1.63 on 1h+6h)
     max_gap_ratio: float = 1.5  # ignore "too good" exits: exit_ask must be <= entry * max_gap_ratio
     max_exit_to_vwap: float = 1.5  # exit_ask must be <= VWAP(24h, real sales) * this
+    max_model_hold_hours: float = 12.0  # buy only models whose lots sell faster than this (est. hours; 0 = off)
+    model_speed_min_events: int = 3  # min disappeared lots in a model to trust its own speed estimate
+    model_speed_min_hours: float = 2.0  # min observed lot-hours in a model to trust its own speed estimate
 
 
 class Engine:
@@ -372,6 +375,25 @@ class Engine:
         self.collections = selected
         col_by_id = {c["id"]: c for c in selected}
 
+        # ---- model sale-speed filter: skip models whose lots linger (slow sales) ----
+        model_speed: dict[tuple[str, str], float] = (
+            self._model_speed(now) if cfg.max_model_hold_hours > 0 else {}
+        )
+        hold_cache: dict[tuple[str, str], float] = {}
+
+        def _hold_hours(cid: str, model: str) -> float:
+            key = (cid, model)
+            if key not in hold_cache:
+                est = model_speed.get(key)
+                if est is None:
+                    # no model history yet: fall back to the collection hazard
+                    lam = self._hazard(cid)
+                    est = 1.0 / lam if lam > 0 else 999.0
+                hold_cache[key] = est
+            return hold_cache[key]
+
+        slow_skipped = 0
+
         # 3. signals: new/price-dropped lots below previous pair floor; pair-gap candidates
         new_signals: list[dict] = []
         for nid, it in current_items.items():
@@ -388,6 +410,9 @@ class Engine:
             listed = int(col.get("listed_count") or 0)
             turnover = (int(col.get("sales_24h_count") or 0) / listed) if listed else 0.0
             if turnover < cfg.min_turnover:
+                continue
+            if cfg.max_model_hold_hours > 0 and _hold_hours(cid, model) > cfg.max_model_hold_hours:
+                slow_skipped += 1
                 continue
             row = self._con.execute("SELECT price, last_seen_ts FROM lots WHERE nft_id=?", (nid,)).fetchone()
             new_or_drop = row is None or (row["last_seen_ts"] != self.last_poll_ts and row["price"] > price + 0.005)
@@ -495,6 +520,9 @@ class Engine:
             listed = int(col.get("listed_count") or 0)
             turnover = (int(col.get("sales_24h_count") or 0) / listed) if listed else 0.0
             if turnover < cfg.min_turnover:
+                continue
+            if cfg.max_model_hold_hours > 0 and _hold_hours(cid, model) > cfg.max_model_hold_hours:
+                slow_skipped += 1
                 continue
             nid = lots[0]["id"]
             if nid not in current_items:
@@ -719,7 +747,7 @@ class Engine:
                 f"poll#{self.poll_count - 1} {t_end - tm['t0']:.1f}s "
                 f"fetch={tm['fetch'] - tm['t0']:.1f} pair={tm['pair'] - tm['fetch']:.1f} "
                 f"fast={tm['fast'] - tm['pair']:.1f} ids={tm['ids'] - tm['fast']:.1f} "
-                f"tgt={tm['tgt'] - tm['ids']:.1f} rest={t_end - tm['tgt']:.1f}",
+                f"tgt={tm['tgt'] - tm['ids']:.1f} rest={t_end - tm['tgt']:.1f} slow={slow_skipped}",
                 flush=True,
             )
         except Exception:  # noqa: BLE001
@@ -779,6 +807,32 @@ class Engine:
             (nft_id, entry, _ts() - 6 * 3600),
         ).fetchone()
         return row is not None
+
+    def _model_speed(self, now: float) -> dict[tuple[str, str], float]:
+        """Empirical time-to-sale per (collection, model): observed lot-hours / disappeared lots,
+        scaled by the same haircut/calibration as the collection hazard. Only models with enough
+        history are returned; callers fall back to the collection hazard for the rest."""
+        rows = self._con.execute(
+            "SELECT collection_id, model, first_seen_ts, gone_ts FROM lots "
+            "WHERE model IS NOT NULL AND floor_at_first IS NOT NULL AND floor_at_first > 0"
+        ).fetchall()
+        agg: dict[tuple[str, str], list[float]] = {}
+        for r in rows:
+            key = (r["collection_id"], r["model"])
+            end = r["gone_ts"] or now
+            hours = max(0.0, (end - r["first_seen_ts"]) / 3600.0)
+            d = agg.setdefault(key, [0.0, 0.0])
+            d[1] += hours
+            if r["gone_ts"]:
+                d[0] += 1.0
+        scale = self.cfg.hazard_haircut * self.cfg.hazard_mult
+        out: dict[tuple[str, str], float] = {}
+        if scale <= 0:
+            return out
+        for key, (gone, hours) in agg.items():
+            if gone >= self.cfg.model_speed_min_events and hours >= self.cfg.model_speed_min_hours:
+                out[key] = (hours / gone) / scale
+        return out
 
     def _hazard(self, collection_id: str) -> float:
         """Observed hazard (disappearances per lot-hour) in the floor zone for a collection."""
