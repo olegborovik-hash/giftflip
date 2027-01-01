@@ -117,7 +117,8 @@ class Config:
     hazard_haircut: float = 0.5  # share of floor-zone disappearances treated as sales (rest = delists/withdrawals)
     hazard_mult: float = 1.6  # λ calibration vs reality (research/calibrate_lambda.py: unlisted-proxy ×1.63 on 1h+6h)
     max_gap_ratio: float = 1.5  # ignore "too good" exits: exit_ask must be <= entry * max_gap_ratio
-    max_exit_to_vwap: float = 1.05  # real exit target = min(pair ask target, VWAP24 * this) — caps stale F2 asks
+    max_exit_to_vwap: float = 1.05  # real exit target = min(pair ask target, VWAP24/avg1h * this) — caps stale F2 asks
+    max_target_age_hours: float = 24.0  # F2 ask must be listed within this many hours (stale asks are not a target)
     max_model_hold_hours: float = 0.0  # deprecated (disappearance-based); see min_sale_prob_12h
     model_speed_min_events: int = 3
     model_speed_min_hours: float = 2.0
@@ -458,10 +459,16 @@ class Engine:
                 continue
             ref_exit = prev_floor - 0.01
             exit_ask = ref_exit
+            cap_refs = []
             vwap = vwap_by_id.get(cid)
             if vwap and vwap > 0:
-                vwap_cap = math.floor(vwap * cfg.max_exit_to_vwap * 100.0 + 1e-9) / 100.0
-                exit_ask = min(exit_ask, vwap_cap)
+                cap_refs.append(vwap)
+            avg1 = avg_by_id.get(cid)
+            if avg1 and avg1 > 0:
+                cap_refs.append(avg1)
+            if cap_refs:
+                cap = math.floor(min(cap_refs) * cfg.max_exit_to_vwap * 100.0 + 1e-9) / 100.0
+                exit_ask = min(exit_ask, cap)
             expected = exit_ask * (1 - cfg.fee) - price
             if expected < cfg.min_profit:
                 continue
@@ -546,12 +553,23 @@ class Engine:
             if f1 <= 0:
                 continue
             cid, model, backdrop = key
+            if cfg.max_target_age_hours > 0:
+                # F2 can be a months-old ask far above the market: only fresh asks are a credible target
+                tgt_listed = _iso_ts(lots[1].get("listed_at"))
+                if tgt_listed is None or now - tgt_listed > cfg.max_target_age_hours * 3600.0:
+                    continue
             exit_ask = f2 - 0.01
+            cap_refs = []
             vwap = vwap_by_id.get(cid)
             if vwap and vwap > 0:
-                # F2 can be a stale ask far above the market: cap the target by real VWAP24
-                vwap_cap = math.floor(vwap * cfg.max_exit_to_vwap * 100.0 + 1e-9) / 100.0
-                exit_ask = min(exit_ask, vwap_cap)
+                cap_refs.append(vwap)
+            avg1 = avg_by_id.get(cid)
+            if avg1 and avg1 > 0:
+                cap_refs.append(avg1)
+            if cap_refs:
+                # cap target by real sale prices (VWAP24 / avg sale last hour)
+                cap = math.floor(min(cap_refs) * cfg.max_exit_to_vwap * 100.0 + 1e-9) / 100.0
+                exit_ask = min(exit_ask, cap)
             expected = exit_ask * (1 - cfg.fee) - f1
             if expected < cfg.min_profit:
                 continue

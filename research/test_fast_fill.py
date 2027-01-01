@@ -12,7 +12,7 @@ import time
 from giftflip.engine import Config, Engine
 
 C1 = "c1"
-ISO = "2026-12-31T00:00:00Z"
+ISO = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())  # fresh listing (target age filter)
 
 
 def item(nid, model, backdrop, price, num):
