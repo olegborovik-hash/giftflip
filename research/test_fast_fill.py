@@ -138,7 +138,22 @@ assert s["status"] == "missed" and s["reason"] == "competition", s
 print("competition ok: missed(competition), no trade")
 e._con.close()
 
-for n in ("fill", "price_up", "gone", "off", "compete"):
+# 6. the same lot can be bought only once: after a fill, a lower price must NOT open a second trade
+db = fresh_db("dup")
+e, fake = make_engine(db, book)
+e.poll_once()
+assert e._con.execute("SELECT COUNT(*) FROM trades").fetchone()[0] == 1
+fake.book = [item("L1", "M1", "B1", 9.6, 1), item("L2", "M1", "B1", 12.0, 2)]
+fake.nft_state["L1"] = 9.6
+e.poll_once()
+assert e._con.execute("SELECT COUNT(*) FROM trades").fetchone()[0] == 1, "same lot traded twice!"
+sigs = [dict(r) for r in e._con.execute("SELECT * FROM signals ORDER BY id")]
+assert len(sigs) == 1, sigs  # already traded lot must not be signalled again
+assert e._signal_exists("L1", 9.6) is True
+print("dup guard ok: already traded lot is not signalled/traded again")
+e._con.close()
+
+for n in ("fill", "price_up", "gone", "off", "compete", "dup"):
     try:
         os.remove(f"data/_fast_fill_{n}.db")
     except OSError:

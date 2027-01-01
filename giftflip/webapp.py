@@ -181,6 +181,8 @@ def collect_state(db_path: str | Path) -> dict:
             ):
                 price = float(r["live_price"] or r["sig_entry"] or 0)
                 exp = float(r["exit_ask"] or 0) * 0.98 - price
+                if exp < 1.0:
+                    continue  # gone/thin deal (matches engine min_profit filter)
                 opps.append({
                     **r, "price": price, "expected_now": exp,
                     "expected_usd": exp * gram_usd if gram_usd else None,

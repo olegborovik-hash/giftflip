@@ -232,6 +232,8 @@ class Engine:
             d = dict(r)
             price = float(d["live_price"] or d["sig_entry"] or 0)
             exp = float(d["exit_ask"] or 0) * (1 - self.cfg.fee) - price
+            if exp < self.cfg.min_profit:
+                continue  # the deal is gone (price rose) or too thin after the 2% fee
             d["price"] = price
             d["expected_now"] = exp
             d["expected_usd"] = exp * rate if rate else None
@@ -603,6 +605,13 @@ class Engine:
                             (now, f"price_up {sig['entry']}->{cur}", sid),
                         )
                         continue
+                    # guard: a lot already bought in paper cannot be bought again (fast_fill path
+                    # used to bypass the pending-resolver dup check)
+                    if self._con.execute("SELECT 1 FROM trades WHERE nft_id=? LIMIT 1", (sig["nft_id"],)).fetchone():
+                        self._con.execute(
+                            "UPDATE signals SET status='missed', resolved_ts=?, reason='dup' WHERE id=?", (now, sid)
+                        )
+                        continue
                     s2 = dict(sig)
                     s2["id"] = sid
                     s2["entry"] = cur
@@ -613,9 +622,10 @@ class Engine:
                             (cur, exp_new, (1 - cur / (sig["exit_ask"] + 0.01)) * 100, sid),
                         )
                     # realistic competition: a rival bot may snatch the lot between our check and
-                    # our buy; deterministic per nft_id so results are reproducible
+                    # our buy; deterministic per signal (sid) so results are reproducible without
+                    # making one unlucky nft_id always lose on every re-signal
                     if cfg.fast_fill_compete > 0 and random.Random(
-                            f"compete:{sig['nft_id']}").random() < cfg.fast_fill_compete:
+                            f"compete:{sid}:{sig['nft_id']}").random() < cfg.fast_fill_compete:
                         self._con.execute(
                             "UPDATE signals SET status='missed', resolved_ts=?, reason='competition' WHERE id=?",
                             (now, sid),
@@ -803,6 +813,9 @@ class Engine:
 
     # --- helpers ----------------------------------------------------------
     def _signal_exists(self, nft_id: str, entry: float) -> bool:
+        # a lot can be bought only once: never signal an nft that already has a paper trade
+        if self._con.execute("SELECT 1 FROM trades WHERE nft_id=? LIMIT 1", (nft_id,)).fetchone():
+            return True
         row = self._con.execute(
             "SELECT 1 FROM signals WHERE nft_id=? AND ABS(entry-?) < 0.011 AND ts > ? LIMIT 1",
             (nft_id, entry, _ts() - 6 * 3600),
