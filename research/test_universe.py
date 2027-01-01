@@ -97,7 +97,7 @@ col = {"id": C1, "name": "TestCol", "floor_price": "5.0", "listed_count": 100, "
 cfg3 = Config(collections=1, high_ticket_slots=0, min_profit=0.30, min_sales_24h=100, min_turnover=0.05,
               capitals=(50.0,), metrics_every=1000, pairs_sample=2, core_pairs_sample=1, pairs_pool=8,
               pair_ttl=1e9, max_gap_ratio=1.5, max_exit_to_vwap=1.5, fee=0.02,
-              fast_fill=False, max_model_hold_hours=0.0)
+              fast_fill=False, max_model_hold_hours=0.0, exit_reference="pair")
 db = fresh("rotate")
 e3 = Engine(db, cfg3, client=FakeClient(book, [col]))
 e3.poll_once()  # start = 0 -> pair (A,B) only; target (Z,Z) not enriched yet

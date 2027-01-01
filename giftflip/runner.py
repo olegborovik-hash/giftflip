@@ -440,7 +440,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-exit-to-vwap", type=float, default=1.05,
                         help="exit target is capped at VWAP24 * this (stale far F2 asks are not a real target)")
     parser.add_argument("--max-target-age-hours", type=float, default=24.0,
-                        help="F2 ask must be listed within this many hours (0 = off)")
+                        help="F2 ask must be listed within this many hours (0 = off, legacy pair mode)")
+    parser.add_argument("--exit-reference", choices=("collection", "pair"), default="collection",
+                        help="collection = target undercuts the cheapest OTHER lot (no cheaper substitutes)")
     parser.add_argument("--max-hold-hours", type=float, default=0.0,
                         help="deprecated (disappearance-based), ignored; see --min-sale-prob-12h")
     parser.add_argument("--min-sale-prob-12h", type=float, default=0.25,
@@ -487,6 +489,7 @@ def main(argv: list[str] | None = None) -> int:
         max_gap_ratio=args.max_gap_ratio,
         max_exit_to_vwap=args.max_exit_to_vwap,
         max_target_age_hours=args.max_target_age_hours,
+        exit_reference=args.exit_reference,
         hazard_mult=args.hazard_mult,
         max_model_hold_hours=args.max_hold_hours,
         min_sale_prob_12h=args.min_sale_prob_12h,

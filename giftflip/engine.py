@@ -119,6 +119,7 @@ class Config:
     max_gap_ratio: float = 1.5  # ignore "too good" exits: exit_ask must be <= entry * max_gap_ratio
     max_exit_to_vwap: float = 1.05  # real exit target = min(pair ask target, VWAP24/avg1h * this) — caps stale F2 asks
     max_target_age_hours: float = 24.0  # F2 ask must be listed within this many hours (stale asks are not a target)
+    exit_reference: str = "collection"  # "collection": target = second cheapest other lot - 0.01 (no cheaper substitutes); "pair": legacy F2 ask
     max_model_hold_hours: float = 0.0  # deprecated (disappearance-based); see min_sale_prob_12h
     model_speed_min_events: int = 3
     model_speed_min_hours: float = 2.0
@@ -432,6 +433,24 @@ class Engine:
         if cfg.dynamic_competition:
             compete_rate = self.competition_estimate(now)["rate"]
         slow_skipped = 0
+        # collection exit reference: for a candidate lot, the cheapest OTHER listed lot in the same
+        # collection is the substitute a buyer can choose; realistic resale = that price - 0.01
+        col_prices: dict[str, list[tuple[float, str]]] = {}
+        for _nid, _it in current_items.items():
+            try:
+                _p = float(_it.get("price") or 0)
+            except (TypeError, ValueError):
+                _p = 0.0
+            if _p > 0:
+                col_prices.setdefault(_it.get("collection_id"), []).append((_p, _nid))
+        for _arr in col_prices.values():
+            _arr.sort()
+
+        def _alt_exit(cid: str, nid: str) -> tuple[float, str] | None:
+            for price, other in col_prices.get(cid) or []:
+                if other != nid:
+                    return max(0.01, price - 0.01), other
+            return None
 
         # 3. signals: new/price-dropped lots below previous pair floor; pair-gap candidates
         new_signals: list[dict] = []
@@ -457,7 +476,13 @@ class Engine:
                 new_or_drop = False
             if not new_or_drop:
                 continue
-            exit_ask = prev_floor - 0.01
+            if cfg.exit_reference == "collection":
+                alt = _alt_exit(cid, nid)
+                if alt is None:
+                    continue
+                exit_ask, alt_nid = alt
+            else:
+                exit_ask, alt_nid = prev_floor - 0.01, None
             expected = exit_ask * (1 - cfg.fee) - price
             if expected < cfg.min_profit:
                 continue
@@ -481,7 +506,7 @@ class Engine:
                 "expected_net": expected, "discount_pct": (1 - price / (exit_ask + 0.01)) * 100,
                 "pair_depth": len(current_pairs.get(key, [])), "turnover": turnover,
                 "sales_24h": int(col.get("sales_24h_count") or 0), "source": "below_prev_floor",
-                "target_nft_id": None,
+                "target_nft_id": alt_nid,
             }
             new_signals.append(sig)
 
@@ -549,12 +574,21 @@ class Engine:
             if f1 <= 0:
                 continue
             cid, model, backdrop = key
-            if cfg.max_target_age_hours > 0:
-                # F2 can be a months-old ask far above the market: only fresh asks are a credible target
-                tgt_listed = _iso_ts(lots[1].get("listed_at"))
-                if tgt_listed is None or now - tgt_listed > cfg.max_target_age_hours * 3600.0:
+            cand_id = lots[0].get("id")
+            alt_nid = None
+            if cfg.exit_reference == "collection":
+                # realistic exit: undercut the cheapest OTHER lot in the collection (no cheaper
+                # substitutes left for the buyer); F2 far above floor is not a credible target
+                alt = _alt_exit(cid, cand_id)
+                if alt is None:
                     continue
-            exit_ask = f2 - 0.01  # real next ask in the pair (never a synthetic average)
+                exit_ask, alt_nid = alt
+            else:
+                if cfg.max_target_age_hours > 0:
+                    tgt_listed = _iso_ts(lots[1].get("listed_at"))
+                    if tgt_listed is None or now - tgt_listed > cfg.max_target_age_hours * 3600.0:
+                        continue
+                exit_ask = f2 - 0.01  # real next ask in the pair (legacy pair mode)
             expected = exit_ask * (1 - cfg.fee) - f1
             if expected < cfg.min_profit:
                 continue
@@ -588,7 +622,7 @@ class Engine:
                 "expected_net": expected, "discount_pct": (1 - f1 / (exit_ask + 0.01)) * 100,
                 "pair_depth": len(lots), "turnover": turnover,
                 "sales_24h": int(col.get("sales_24h_count") or 0), "source": "pair_gap",
-                "target_nft_id": lots[1].get("id"),  # F2 lot we plan to sell against
+                "target_nft_id": alt_nid or lots[1].get("id"),  # lot we plan to sell against
             })
 
         seen_new: set[str] = set()

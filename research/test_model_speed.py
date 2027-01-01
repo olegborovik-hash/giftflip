@@ -72,7 +72,7 @@ def make_engine(db, client):
                  max_gap_ratio=1.5, max_exit_to_vwap=1.5, fee=0.02,
                  fast_fill=False, fast_fill_compete=0.0, max_model_hold_hours=0.0,
                  min_sale_prob_12h=0.25, floor_sale_boost=4.0, sale_model_min_sales=3,
-                 sales_sync=False, dynamic_competition=False)
+                 sales_sync=False, dynamic_competition=False, exit_reference="pair")
     return Engine(db, cfg, client=client)
 
 

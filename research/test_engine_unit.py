@@ -67,7 +67,7 @@ book = [item("L1", "M1", "B1", 10.0, 1), item("L2", "M1", "B1", 12.0, 2), item("
 fake = FakeClient(book)
 cfg = Config(collections=1, interval=1.0, min_profit=0.30, min_sales_24h=100, min_turnover=0.05,
              capitals=(50.0,), metrics_every=1000, pairs_sample=1, pairs_pool=1, pair_ttl=1e9,
-             max_gap_ratio=1.5, max_exit_to_vwap=1.5, fee=0.02)
+             max_gap_ratio=1.5, max_exit_to_vwap=1.5, fee=0.02, exit_reference="pair")
 e = Engine(db, cfg, client=fake)
 
 # poll 1
