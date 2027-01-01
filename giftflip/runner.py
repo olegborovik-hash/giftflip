@@ -38,12 +38,12 @@ TOKEN_FILE = ROOT / ".secrets" / "giftflip_bot_token.txt"
 VIEW_CMDS = {
     "start": "menu", "menu": "menu", "status": "status", "report": "report",
     "now": "now", "positions": "positions", "top": "top", "collections": "collections",
-    "signals": "signals", "stress": "stress", "trades": "closed", "closed": "closed",
+    "signals": "signals", "stress": "stress", "trades": "closed", "closed": "closed", "offers": "offers",
     "reality": "reality", "live": "live", "errors": "errors", "profile": "profile",
     "guide": "guide", "help": "help",
 }
 CALLBACK_KEYS = {
-    "menu", "status", "report", "now", "positions", "top", "collections", "signals",
+    "menu", "status", "report", "now", "offers", "positions", "top", "collections", "signals",
     "stress", "closed", "reality", "live", "errors", "profile", "guide", "help", "refresh", "more", "chart",
 }
 
@@ -184,6 +184,7 @@ def register_commands(bot: TgBot) -> None:
         {"command": "trades", "description": "Закрытые сделки"},
         {"command": "reality", "description": "Проверка реальности сделок"},
         {"command": "now", "description": "Лучшие возможности сейчас"},
+        {"command": "offers", "description": "Офферы чуть ниже флора (план ставок)"},
         {"command": "live", "description": "Готовность live-пилота (Partner API)"},
         {"command": "errors", "description": "Ошибки и сводка за 24 часа"},
         {"command": "chart", "description": "График кривой капитала"},
@@ -443,6 +444,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="F2 ask must be listed within this many hours (0 = off, legacy pair mode)")
     parser.add_argument("--exit-reference", choices=("collection", "pair"), default="collection",
                         help="collection = target undercuts the cheapest OTHER lot (no cheaper substitutes)")
+    parser.add_argument("--min-floor-gap", type=float, default=2.0,
+                        help="collection mode: second cheapest lot must be at least this many GRAM above entry")
     parser.add_argument("--max-hold-hours", type=float, default=0.0,
                         help="deprecated (disappearance-based), ignored; see --min-sale-prob-12h")
     parser.add_argument("--min-sale-prob-12h", type=float, default=0.25,
@@ -490,6 +493,7 @@ def main(argv: list[str] | None = None) -> int:
         max_exit_to_vwap=args.max_exit_to_vwap,
         max_target_age_hours=args.max_target_age_hours,
         exit_reference=args.exit_reference,
+        min_floor_gap=args.min_floor_gap,
         hazard_mult=args.hazard_mult,
         max_model_hold_hours=args.max_hold_hours,
         min_sale_prob_12h=args.min_sale_prob_12h,

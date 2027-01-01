@@ -33,6 +33,7 @@ $argList = @(
     "--max-exit-to-vwap", "1.05",
     "--min-sale-prob-12h", "$MinSaleProb12h",
     "--min-realizable-profit", "$MinRealizableProfit",
+    "--min-floor-gap", "2.0",
     "--high-ticket-slots", "$HighTicketSlots",
     "--high-ticket-min-floor", "12.0",
     "--max-collection-floor", "$MaxCollectionFloor",

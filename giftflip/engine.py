@@ -120,6 +120,7 @@ class Config:
     max_exit_to_vwap: float = 1.05  # real exit target = min(pair ask target, VWAP24/avg1h * this) — caps stale F2 asks
     max_target_age_hours: float = 24.0  # F2 ask must be listed within this many hours (stale asks are not a target)
     exit_reference: str = "collection"  # "collection": target = second cheapest other lot - 0.01 (no cheaper substitutes); "pair": legacy F2 ask
+    min_floor_gap: float = 2.0  # collection mode: the second cheapest lot must be at least this many GRAM above the entry
     max_model_hold_hours: float = 0.0  # deprecated (disappearance-based); see min_sale_prob_12h
     model_speed_min_events: int = 3
     model_speed_min_hours: float = 2.0
@@ -392,6 +393,14 @@ class Engine:
 
         tm["fetch"] = time.monotonic()
 
+        prev_col_floor: dict[str, float] = {}
+        for _r in self._con.execute("SELECT id, floor FROM collections"):
+            try:
+                if _r["floor"] and float(_r["floor"]) > 0:
+                    prev_col_floor[_r["id"]] = float(_r["floor"])
+            except (TypeError, ValueError):
+                pass
+
         # 2. update collections table
         for col in selected:
             self._con.execute(
@@ -481,6 +490,11 @@ class Engine:
                 if alt is None:
                     continue
                 exit_ask, alt_nid = alt
+                if (exit_ask + 0.01 - price) < cfg.min_floor_gap:
+                    continue  # second lot must be several GRAM above the entry
+                pf = prev_col_floor.get(cid)
+                if pf and price >= pf:
+                    continue  # entry must be below the previous collection floor
             else:
                 exit_ask, alt_nid = prev_floor - 0.01, None
             expected = exit_ask * (1 - cfg.fee) - price
@@ -578,11 +592,17 @@ class Engine:
             alt_nid = None
             if cfg.exit_reference == "collection":
                 # realistic exit: undercut the cheapest OTHER lot in the collection (no cheaper
-                # substitutes left for the buyer); F2 far above floor is not a credible target
+                # substitutes left for the buyer); entry must be below the previous floor and the
+                # second lot must be several GRAM higher
                 alt = _alt_exit(cid, cand_id)
                 if alt is None:
                     continue
                 exit_ask, alt_nid = alt
+                if (exit_ask + 0.01 - f1) < cfg.min_floor_gap:
+                    continue
+                pf = prev_col_floor.get(cid)
+                if pf and f1 >= pf:
+                    continue
             else:
                 if cfg.max_target_age_hours > 0:
                     tgt_listed = _iso_ts(lots[1].get("listed_at"))
@@ -1119,6 +1139,52 @@ class Engine:
             sold = int(row["sold"] or 0)
             out[k] = {"eligible": n, "sold": sold, "prob": (sold / n) if n else None}
         return out
+
+    def offer_candidates(self, limit: int = 10, target: float = 0.5,
+                         max_discount: float = 25.0) -> list[dict]:
+        """Item offers slightly below the floor: if accepted, reselling at the floor nets `target`
+        after 2% fee + 0.01 offer fee. One floor lot per selected collection."""
+        if not self.last_poll_ts:
+            return []
+        now = _ts()
+        fee = self.cfg.fee
+        offer_fee = 0.01
+        rows = self._con.execute(
+            "SELECT l.nft_id, l.collection_id, l.collection, l.model, l.backdrop, l.number, l.price, "
+            "c.floor FROM lots l JOIN collections c ON c.id=l.collection_id "
+            "WHERE l.last_seen_ts=? AND l.gone_ts IS NULL ORDER BY l.price ASC",
+            (self.last_poll_ts,),
+        ).fetchall()
+        seen: set[str] = set()
+        out: list[dict] = []
+        for r in rows:
+            cid = r["collection_id"]
+            if cid in seen:
+                continue
+            seen.add(cid)
+            ask = float(r["price"] or 0)
+            floor = float(r["floor"] or ask)
+            if ask <= 0 or floor <= 0:
+                continue
+            offer = math.floor((floor * (1 - fee) - offer_fee - target) * 100.0 + 1e-9) / 100.0
+            if offer <= 0 or offer >= ask:
+                continue
+            disc = (1 - offer / ask) * 100.0
+            if disc > max_discount:
+                continue
+            net = floor * (1 - fee) - offer - offer_fee
+            if net < target:
+                continue
+            sp = self.sale_probabilities(cid, r["model"], now)
+            out.append({
+                "nft_id": r["nft_id"], "collection_id": cid, "collection": r["collection"],
+                "model": r["model"], "backdrop": r["backdrop"], "number": r["number"],
+                "ask": ask, "offer_price": offer, "discount_pct": disc, "resale": floor,
+                "expected_net": net, "sale_prob_12h": sp["prob_12h"],
+                "realizable_profit": net * sp["prob_12h"],
+            })
+        out.sort(key=lambda x: (-x["realizable_profit"], x["discount_pct"]))
+        return out[: max(0, limit)]
 
     def _signal_exists(self, nft_id: str, entry: float) -> bool:
         # a lot can be bought only once: never signal an nft that already has a paper trade

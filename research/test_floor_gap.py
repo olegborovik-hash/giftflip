@@ -89,6 +89,18 @@ assert sigs == [], f"cheaper substitute must block the fake F2 target: {sigs}"
 print("cheaper substitute ok: F2=12 ignored because another lot is listed at 10.2")
 e._con.close()
 
+# 2b. offers plan: floor lot -> offer slightly below floor, +target on resale at floor
+db = fresh("offers")
+e = engine_for(db, [item("L1", "M1", "B1", 10.0, 1), item("L2", "M1", "B1", 12.0, 2)])
+e.poll_once()
+cands = e.offer_candidates(limit=5, target=0.5)
+assert len(cands) == 1, cands
+oc = cands[0]
+assert oc["nft_id"] == "L1" and oc["ask"] == 10.0 and abs(oc["offer_price"] - 9.29) < 1e-9, oc
+assert abs(oc["expected_net"] - 0.5) < 1e-6 and oc["discount_pct"] > 5, oc
+print("offers ok: ask 10.0 -> offer 9.29 (-7.1%), resale at floor nets +0.50 GRAM")
+e._con.close()
+
 # 3. unique cheap outlier below the next lot: 9.0 -> 12.0-0.01 = 11.99, +2.75 GROSS
 db = fresh("outlier")
 e = engine_for(db, [item("L1", "M1", "B1", 9.0, 1), item("L2", "M1", "B1", 12.0, 2),
@@ -100,7 +112,7 @@ assert abs(sigs[0]["expected_net"] - (11.99 * 0.98 - 9.0)) < 0.01
 print("underpriced outlier ok: 9.0 -> 11.99, exp", round(sigs[0]["expected_net"], 2))
 e._con.close()
 
-for n in ("clean", "blocked", "outlier"):
+for n in ("clean", "blocked", "outlier", "offers"):
     try:
         os.remove(f"data/_floor_gap_{n}.db")
     except OSError:

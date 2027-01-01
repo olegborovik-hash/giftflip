@@ -121,6 +121,7 @@ required = [
     "research/test_filters.py", "research/test_resilience.py", "research/test_hot_alerts.py",
     "research/test_risk_alerts.py", "research/test_chart.py", "research/test_model_speed.py",
     "research/test_universe.py", "research/test_floor_gap.py", "research/readiness.py", "research/bid_exit_scan.py",
+    "research/offers_plan.py",
     "research/test_live.py", "research/test_ui.py",
     "research/calibrate_lambda.py", "research/optimize_filters.py",
     "research/probe_partner_auth.py", "research/partner_check.py", "giftflip/profiles.py",

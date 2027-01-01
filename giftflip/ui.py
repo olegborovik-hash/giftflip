@@ -156,9 +156,9 @@ def more(engine) -> tuple[str, dict]:
     kb = _kb([
         [("💼 Позиции", "positions"), ("🏆 Топ", "top")],
         [("🗂 Коллекции", "collections"), ("📡 Сигналы", "signals")],
+        [("💬 Офферы", "offers"), ("📉 График", "chart")],
         [("😱 Стресс", "stress"), ("🧪 Реальность", "reality")],
-        [("📉 График", "chart"), ("🛠 Ошибки", "errors")],
-        [("🏠 Меню", "menu")],
+        [("🛠 Ошибки", "errors"), ("🏠 Меню", "menu")],
     ])
     return "\n".join(lines), kb
 
@@ -330,6 +330,26 @@ def now_view(engine, page: int = 1, page_size: int = 10) -> tuple[str, dict]:
     return "\n".join(lines), kb
 
 
+def offers(engine, limit: int = 10) -> tuple[str, dict]:
+    """Item-offer plan: offer slightly below the floor, resell at the floor if accepted."""
+    rate = engine.rates().get("gram_usd")
+    cands = engine.offer_candidates(limit=limit)
+    lines = [
+        "💬 <b>Офферы ниже флора</b>",
+        "<i>Оффер на лот → продавец принимает → продажа по флору с плюсом. Сбор 0.01 GRAM.</i>",
+    ]
+    if not cands:
+        lines.append("Сейчас подходящих лотов нет — ждём опрос.")
+    for i, c in enumerate(cands, 1):
+        lines.append(
+            f"{i}. {lot_link(c['collection'], c.get('number'), c.get('nft_id'), 16)} "
+            f"{esc(c['model'][:10])}/{esc(c['backdrop'][:8])} · аск {c['ask']:.2f} → оффер "
+            f"<b>{c['offer_price']:.2f}</b> (−{c['discount_pct']:.1f}%) · "
+            f"<b>{_both(c['expected_net'], rate, True)}</b> · P12 {c['sale_prob_12h']*100:.0f}%"
+        )
+    return "\n".join(lines), _kb(NAV_BACK)
+
+
 def live_view(engine, ctx: dict | None = None) -> tuple[str, dict]:
     from .live import load_partner_token
 
@@ -390,6 +410,7 @@ GUIDE = (
     "• <b>🚀 Live</b> — готовность реальной торговли.\n"
     "• <b>Модели</b> — покупаю только быстро продающиеся: P12 — вероятность реальной продажи за 12 ч (по подтверждённым покупкам), R — ожидаемая прибыль с учётом P12.\n"
     "• <b>Ссылка</b> — нажми на название подарка с номером (#) — откроется его лот в Portals для покупки.\n"
+    "• <b>💬 Офферы</b> — ставки чуть ниже флора: если продавец примет, продажа по флору даёт плюс.\n"
     "• <b>Ошибка движка</b> — неожиданный сбой; 502/503 Portals ретраятся и пишутся как warn.\n"
     "• <b>🚨 Горячий сигнал</b> — пуш при возможности ≥ 2 GRAM.\n\n"
     "<i>paper-режим · прибыль в $ по курсу Portals, GRAM в скобках · только Portals.</i>"
@@ -398,7 +419,7 @@ GUIDE = (
 HELP = (
     "🎁 <b>GiftFlip — справка</b>\n"
     "Бот следит за подарками Portals и симулирует флипы. Реальных сделок нет.\n\n"
-    "Команды: /menu /status /report /now /positions /top /collections /signals /stress /trades "
+    "Команды: /menu /status /report /now /offers /positions /top /collections /signals /stress /trades "
     "/reality /live /errors /chart /alerts /profile /guide /export /help\n\n"
     "<b>Владелец:</b> /users · /allow &lt;id&gt; · /deny &lt;id&gt; · /budget &lt;id&gt; &lt;GRAM&gt; · "
     "/invite [дней] — код-приглашение (30 дн, без лимита людей) · /invites · /revoke &lt;CODE&gt; · "
@@ -551,6 +572,8 @@ def render(engine, key: str, ctx: dict | None = None) -> tuple[str, dict]:
         return now_view(engine, page)
     if key == "live":
         return live_view(engine, ctx)
+    if key in ("offers", "offer"):
+        return offers(engine)
     if key == "errors":
         return errors(engine)
     if key == "guide":
