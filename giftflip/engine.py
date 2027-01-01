@@ -457,23 +457,19 @@ class Engine:
                 new_or_drop = False
             if not new_or_drop:
                 continue
-            ref_exit = prev_floor - 0.01
-            exit_ask = ref_exit
-            cap_refs = []
-            vwap = vwap_by_id.get(cid)
-            if vwap and vwap > 0:
-                cap_refs.append(vwap)
-            avg1 = avg_by_id.get(cid)
-            if avg1 and avg1 > 0:
-                cap_refs.append(avg1)
-            if cap_refs:
-                cap = math.floor(min(cap_refs) * cfg.max_exit_to_vwap * 100.0 + 1e-9) / 100.0
-                exit_ask = min(exit_ask, cap)
+            exit_ask = prev_floor - 0.01
             expected = exit_ask * (1 - cfg.fee) - price
             if expected < cfg.min_profit:
                 continue
             if exit_ask > price * cfg.max_gap_ratio:
                 continue
+            vwap = vwap_by_id.get(cid)
+            avg1 = avg_by_id.get(cid)
+            sale_refs = [v for v in (vwap, avg1) if v and v > 0]
+            if not sale_refs:
+                continue  # no confirmed sale reference yet
+            if exit_ask > min(sale_refs) * cfg.max_exit_to_vwap:
+                continue  # target is far above real recent sale prices -> not credible
             if _sale_gate(cid, model, expected) is None:
                 slow_skipped += 1
                 continue
@@ -558,23 +554,19 @@ class Engine:
                 tgt_listed = _iso_ts(lots[1].get("listed_at"))
                 if tgt_listed is None or now - tgt_listed > cfg.max_target_age_hours * 3600.0:
                     continue
-            exit_ask = f2 - 0.01
-            cap_refs = []
-            vwap = vwap_by_id.get(cid)
-            if vwap and vwap > 0:
-                cap_refs.append(vwap)
-            avg1 = avg_by_id.get(cid)
-            if avg1 and avg1 > 0:
-                cap_refs.append(avg1)
-            if cap_refs:
-                # cap target by real sale prices (VWAP24 / avg sale last hour)
-                cap = math.floor(min(cap_refs) * cfg.max_exit_to_vwap * 100.0 + 1e-9) / 100.0
-                exit_ask = min(exit_ask, cap)
+            exit_ask = f2 - 0.01  # real next ask in the pair (never a synthetic average)
             expected = exit_ask * (1 - cfg.fee) - f1
             if expected < cfg.min_profit:
                 continue
             if exit_ask > f1 * cfg.max_gap_ratio:
                 continue
+            vwap = vwap_by_id.get(cid)
+            avg1 = avg_by_id.get(cid)
+            sale_refs = [v for v in (vwap, avg1) if v and v > 0]
+            if not sale_refs:
+                continue  # no confirmed sale reference yet
+            if exit_ask > min(sale_refs) * cfg.max_exit_to_vwap:
+                continue  # F2 is far above real recent sale prices -> reject the signal
             col = col_by_id.get(cid, {})
             if int(col.get("sales_24h_count") or 0) < cfg.min_sales_24h:
                 continue
