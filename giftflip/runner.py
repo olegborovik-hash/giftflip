@@ -423,7 +423,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="giftflip.runner")
     parser.add_argument("--minutes", type=float, default=110.0)
     parser.add_argument("--interval", type=float, default=4.0)
-    parser.add_argument("--collections", type=int, default=12)
+    parser.add_argument("--collections", type=int, default=12, help="core liquid collections (top by sales_24h)")
+    parser.add_argument("--high-ticket-slots", type=int, default=4,
+                        help="extra high-ticket collections (floor >= min floor) by day_volume")
+    parser.add_argument("--high-ticket-min-floor", type=float, default=12.0)
+    parser.add_argument("--max-collection-floor", type=float, default=80.0,
+                        help="skip collections whose floor is above the bankroll (0 = off)")
     parser.add_argument("--min-profit", type=float, default=1.0)
     parser.add_argument("--min-sales", type=int, default=150)
     parser.add_argument("--min-turnover", type=float, default=0.10)
@@ -457,6 +462,9 @@ def main(argv: list[str] | None = None) -> int:
     capitals = tuple(float(x) for x in args.capitals.split(",") if x.strip())
     cfg = Config(
         collections=args.collections,
+        high_ticket_slots=args.high_ticket_slots,
+        high_ticket_min_floor=args.high_ticket_min_floor,
+        max_collection_floor=args.max_collection_floor,
         interval=args.interval,
         min_profit=args.min_profit,
         min_sales_24h=args.min_sales,

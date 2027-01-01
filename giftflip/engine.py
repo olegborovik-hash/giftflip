@@ -87,7 +87,11 @@ def _iso_ts(value) -> float | None:
 
 @dataclass
 class Config:
-    collections: int = 12
+    collections: int = 12  # core liquid collections (top by sales_24h)
+    high_ticket_slots: int = 4  # extra high-floor collections (floor >= high_ticket_min_floor) by day_volume
+    high_ticket_min_floor: float = 12.0
+    max_collection_floor: float = 80.0  # ignore collections with floor above the bankroll (0 = off)
+    core_pairs_sample: int = 1  # pair books fetched per poll for core collections (cheap, high volume)
     interval: float = 4.0
     fast_fill: bool = True  # immediate re-check of top fresh signals within the same poll
     fast_fill_max: int = 3
@@ -293,10 +297,9 @@ class Engine:
         self._update_rates(now)
         tm = {"t0": time.monotonic()}
 
-        # 1. collections
+        # 1. collections: core liquid + high-ticket (bigger absolute spreads per flip)
         cols = self.client.collections(limit=100)
-        cols.sort(key=lambda c: int(c.get("sales_24h_count") or 0), reverse=True)
-        selected = cols[: cfg.collections]
+        selected = self._select_collections(cols)
 
         # metrics every N polls (and on the first poll)
         metrics_map: dict[str, dict] = {}
@@ -464,13 +467,14 @@ class Engine:
                 for _, key in lst:
                     if key not in pool:
                         pool.append(key)
-                    if len(pool) >= max(cfg.pairs_pool, cfg.pairs_sample):
-                        break
                 if not pool:
                     continue
-                # rotate the window over the pool so coverage broadens over successive polls
-                start = (self.poll_count * cfg.pairs_sample) % len(pool)
-                picked = [pool[(start + i) % len(pool)] for i in range(min(cfg.pairs_sample, len(pool)))]
+                # rotate across ALL pairs of the snapshot (not just the first N alphabetical ones)
+                # so rare / high-ticket pairs with big F1->F2 gaps are discovered over successive polls
+                col_floor = float(col_by_id.get(cid, {}).get("floor_price") or 0)
+                sample = cfg.pairs_sample if col_floor >= cfg.high_ticket_min_floor else max(1, cfg.core_pairs_sample)
+                start = (self.poll_count * sample) % len(pool)
+                picked = [pool[(start + i) % len(pool)] for i in range(min(sample, len(pool)))]
                 for key in picked:
                     cached = self._pair_cache.get(key)
                     if cached and now - cached[0] < cfg.pair_ttl:
@@ -812,6 +816,39 @@ class Engine:
                     )
 
     # --- helpers ----------------------------------------------------------
+    def _select_collections(self, cols: list[dict]) -> list[dict]:
+        """Core liquid collections (top by sales_24h) + high-ticket collections (floor >=
+        high_ticket_min_floor, top by day_volume) that also pass the liquidity filters.
+        High-ticket flips bring much bigger absolute spreads (e.g. floor 35-55 GRAM)."""
+        cfg = self.cfg
+
+        def _num(c: dict, key: str) -> float:
+            try:
+                return float(c.get(key) or 0)
+            except (TypeError, ValueError):
+                return 0.0
+
+        eligible: list[dict] = []
+        for c in cols:
+            sales = int(_num(c, "sales_24h_count"))
+            listed = int(_num(c, "listed_count"))
+            floor = _num(c, "floor_price")
+            turnover = (sales / listed) if listed else 0.0
+            if sales < cfg.min_sales_24h or turnover < cfg.min_turnover:
+                continue
+            if floor <= 0 or (cfg.max_collection_floor > 0 and floor > cfg.max_collection_floor):
+                continue
+            eligible.append(c)
+        core = sorted(eligible, key=lambda c: -int(_num(c, "sales_24h_count")))[: max(0, cfg.collections)]
+        chosen = {c.get("id") for c in core}
+        extra: list[dict] = []
+        if cfg.high_ticket_slots > 0:
+            high = [c for c in eligible if c.get("id") not in chosen
+                    and _num(c, "floor_price") >= cfg.high_ticket_min_floor]
+            high.sort(key=lambda c: -_num(c, "day_volume"))
+            extra = high[: cfg.high_ticket_slots]
+        return core + extra
+
     def _signal_exists(self, nft_id: str, entry: float) -> bool:
         # a lot can be bought only once: never signal an nft that already has a paper trade
         if self._con.execute("SELECT 1 FROM trades WHERE nft_id=? LIMIT 1", (nft_id,)).fetchone():

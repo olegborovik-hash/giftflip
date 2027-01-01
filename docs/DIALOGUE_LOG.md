@@ -682,3 +682,39 @@ fast_fill-путь его обходил; повторный сигнал воз
 теперь детерминирован по сигналу (`f"compete:{sid}:{nft_id}"`), а не только по `nft_id` — иначе один
 и тот же лот при повторном сигнале всегда проигрывал бы конкуренту; раннер перезапущен супервизором:
 pid **61480** (17:34:12, 986 мин, та же чистая БД; первый опрос после рестарта ~48 с, 0 error).
+
+**01.01.2027 ~18:00–19:05 (запрос: «сиди ищи новые тактики нормальные, которые быстрее прибыль
+приносят; почитай канал https://t.me/Flipynix или ещё что-то»):**
+(1) **Flipynix прочитан** (публичное превью `t.me/s/Flipynix` + фото постов; без входа в аккаунт),
+(2) в постах только отчёты о продажах: `+0.34 тонн с банки`, `+2.26 с сердца`, `+4.42 с колокольчиков`,
+итог `+53.75 тонн за 27 декабря`; на скриншотах — покупки `Trapped Heart #13326 — 29.988 GRAM`,
+`Snow Globe #54801 — 14.2698 GRAM`, продажи Jingle Bells (18.8 GRAM) → это **высокотикетные**
+коллекции (Toy Bear 54.5, Trapped Heart 34.9, Snow Globe 16.3, Jingle Bells 16.4, Light Sword 14.0,
+Big Year 8.2), а не дешёвый флор 8–10 GRAM, который сканировал наш бот. (3) **Зонды Portals API:**
+высокотикетные пары дают огромные спреды F1→F2: Toy Bear — Peanut/Aquamarine 54.56→80.00 (+23.83),
+Citrus/Steel Grey 54.64→66.99 (+11.00), Zebra/English Violet 55.7→61.0 (+4.07); Trapped Heart
+Fire and Ice/Grape 35.19→40.00 (+4.00); Snow Globe Meadow/Pure Gold 16.3→21.0 (+4.27) — проходили бы
+фильтры (ratio ≤1.5, VWAP). (4) `/partners/collections/attribute-floors` (GET, read-only ключ): 126
+коллекций, флоры models/backdrops/symbols; флор атрибута = минимум по листингам (сам лот его и
+формирует), прямой арбитраж не даёт, но полезен для оценки редкости. (5) **Стакан коллекционных
+офферов** `GET /partners/collection-offers/{cid}/all?scope=broad|trait` (read-only работает):
+Creamy Bowl 2594 активных оффера, Toy Bear 333, Trapped Heart 173, Swiss Watch 493; broad-биды
+~floor−1–4% (Creamy 10.13 vs floor 10.19; Toy Bear 53.74 vs 54.51; Trapped Heart 34.12 vs 34.88;
+Snow Globe 15.92 vs 16.29) → **мгновенный выход по ~95–97% флора** вместо ожидания покупателя;
+trait-биды на Black-бэкдропы огромные (Creamy Bowl 550; Toy Bear Matrix/Black 418; Swiss Watch
+Day Trader/Rockefeller Black 2002), но cheapest matching asks ещё выше (2000, 2500, 4000) — арбитража
+сейчас нет; коллекционные офферы unsecured (только сбор 0.01 GRAM, цена списывается при продаже).
+(6) **Market feed** `GET /partners/market/actions/after` (read-only, лаг ~3 с): за 30 с 80 действий
+(75 price_update, 3 listing, 1 purchase, 1 lucky_craft_win), листингов ≥5% ниже флора нет; годится
+как слой реакции ~1 с для будущего снайпинга. (7) **Внедрено (быстрая прибыль):** `Config` —
+`high_ticket_slots=4`, `high_ticket_min_floor=12.0`, `max_collection_floor=80.0`, `core_pairs_sample=1`;
+`_select_collections()` — ядро топ-12 по `sales_24h` + 4 высокотикетных по `day_volume` (Myth Mask 17.3,
+Snoop Dogg 12.3, Snoop Cigar 31.8, Toy Bear 54.5); ротация книг пар теперь по **всем** парам снапшота
+(было: пул из 8 по алфавиту), ядро 1 пара/опрос, высокотикет 2 пары/опрос; `runner` —
+`--high-ticket-slots/--high-ticket-min-floor/--max-collection-floor`, `start_night_run.ps1` — параметры
+`-HighTicketSlots 4`, `-MaxCollectionFloor 80`; новый `research/test_universe.py` (выбор коллекций +
+ротация находит пару за пределами первых 8) — OK; все тесты (`fast_fill`, `engine_unit`, `model_speed`,
+`filters`, `restart`, `ui`, `chart`, `notify`, `live`) — OK. (8) Чистый перезапуск: супервизор
+pid **58880**, раннер pid **39152** (19:03:11, 897 мин до 10:00 02.01, чистая БД, 86 GRAM, новые
+коллекции и ротация пар). Офферная тактика (collection-offer exit / unsecured bids) и feed-снайпинг —
+следующие кандидаты для live-исполнения после разблокировки write.

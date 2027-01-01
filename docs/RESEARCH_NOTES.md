@@ -246,6 +246,43 @@
   39 из 215); сверка 5 открытых сделок с живым API Portals — статус/цена/номер совпадают;
   `number` есть у всех лотов; 3 warn (`IncompleteRead`, upstream), 0 error.
 
+### Новые тактики: высокотикетные пары, коллекционные офферы, market feed (обновление 01.01.2027 ~19:00)
+
+Запрос: «ищи новые тактики, которые быстрее прибыль приносят; почитай канал t.me/Flipynix».
+**Flipynix** (публичное превью, без входа в аккаунт): только отчёты о продажах — `+0.34 тонн с банки`,
+`+2.26 с сердца`, `+4.42 с колокольчиков`, `+53.75 тонн за 27 декабря`; скриншоты — покупки
+`Trapped Heart #13326 — 29.988 GRAM`, `Snow Globe #54801 — 14.2698 GRAM`, продажа Jingle Bells за
+18.804 GRAM. Вывод: он флипает **высокотикетные** коллекции (Toy Bear 54.5, Trapped Heart 34.9,
+Snow Globe 16.3, Jingle Bells 16.4, Light Sword 14.0), а не дешёвый флор 8–10 GRAM.
+
+1. **Высокотикетные pair-gap (внедрено).** Зонд 3 коллекций (по 14 пар из топ-50): Toy Bear —
+   Peanut/Aquamarine **54.56 → 80.00 (+23.83 GRAM)**, Citrus/Steel Grey **54.64 → 66.99 (+11.00)**,
+   Zebra/English Violet **55.7 → 61.0 (+4.07)**; Trapped Heart — Fire and Ice/Grape **35.19 → 40.00
+   (+4.00)**; Snow Globe — Meadow/Pure Gold **16.3 → 21.0 (+4.27)**. Спреды в 5–15 раз больше, чем
+   +1–3 GRAM в дешёвых коллекциях, и проходят `max_gap_ratio=1.5`/VWAP. Причина, почему бот их не
+   видел: (а) вселенная — только топ-12 по `sales_24h` (это всё флор 8–10 GRAM); (б) пул пар
+   ограничивался 8 парами по алфавиту. Внедрено: ядро 12 + 4 высокотикетных по `day_volume`
+   (`high_ticket_slots=4`, `high_ticket_min_floor=12`, `max_collection_floor=80`), ротация по всем
+   парам снапшота (ядро 1/опрос, высокотикет 2/опрос), тест `test_universe.py`.
+2. **Коллекционные офферы = мгновенный выход / биды (следующая тактика для live).**
+   `GET /partners/collection-offers/{cid}/all?scope=broad|trait` работает с read-only ключом.
+   Активных офферов: Creamy Bowl 2594, Toy Bear 333, Trapped Heart 173, Swiss Watch 493.
+   Broad-биды стоят ~floor −1–4%: Creamy Bowl 10.13 (floor 10.19), Toy Bear 53.74 (54.51),
+   Trapped Heart 34.12 (34.88), Snow Globe 15.92 (16.29) → после комиссии 2% это ~95–97% флора:
+   можно **сразу продать купленный ниже флора лот**, не ожидая покупателя (быстрее оборот).
+   Trait-биды на Black-бэкдропы огромные (Creamy Bowl 550, Toy Bear Matrix/Black 418, Swiss Watch
+   Day Trader/Rockefeller Black 2002), но cheapest matching asks ещё выше (2000–4000) — арбитража
+   в топе нет; коллекционные офферы **unsecured** (сбор 0.01 GRAM, цена списывается при продаже) —
+   можно ставить много лоуболл-бидов без заморозки капитала.
+3. **Market feed (следующий слой скорости).** `GET /partners/market/actions/after` (read-only, лаг
+   ~3 с) отдаёт `listing`/`price_update`/`purchase`/`offer`/`collection_offer` с полными
+   `nft.attributes` и `floor_price`. За 30 с: 80 действий (75 price_update, 3 listing, 1 purchase,
+   1 lucky_craft_win), листингов ≥5% ниже флора не попалось; бывают SSL/429 — throttle 1–2 с.
+   Годится для реакции ~1–3 с (снайпинг свежих миспрайсов) вместо 40-секундного цикла.
+4. **Attribute floors** (`/partners/collections/attribute-floors`, read-only): 126 коллекций, флоры
+   models/backdrops/symbols. Флор атрибута = минимум по листингам (сам дешёвый лот его и формирует) —
+   прямой арбитраж не даёт, но полезен для оценки редкости/приоритизации пар.
+
 ## Открытые вопросы (исследовать)
 
 1. **Реальная цена исполнения на выходе**: продаются ли лоты по целевой цене F2 или надо

@@ -120,7 +120,7 @@ required = [
     "research/test_restart.py", "research/test_calibrate.py", "research/test_fast_fill.py",
     "research/test_filters.py", "research/test_resilience.py", "research/test_hot_alerts.py",
     "research/test_risk_alerts.py", "research/test_chart.py", "research/test_model_speed.py",
-    "research/test_live.py", "research/test_ui.py",
+    "research/test_universe.py", "research/test_live.py", "research/test_ui.py",
     "research/calibrate_lambda.py", "research/optimize_filters.py",
     "research/probe_partner_auth.py", "research/partner_check.py", "giftflip/profiles.py",
     "giftflip/settings.py", "giftflip/chart.py", "scripts/supervisor.ps1", "scripts/start_supervisor.ps1",
