@@ -245,7 +245,18 @@ def export_chat(bot: TgBot, engine: Engine, chat_id: int) -> None:
     bot.send_document(chat_id, "giftflip_trades.csv", csv_bytes, caption=f"paper-сделки: {n}")
     bot.send_document(chat_id, "giftflip_report.txt", engine.report_text(full=True).encode("utf-8"),
                       caption="текущий отчёт")
-    bot.send(chat_id, "📤 Экспорт отправлен: giftflip_trades.csv + giftflip_report.txt")
+    plan = []
+    try:
+        plan = engine.offer_candidates(limit=10)
+    except Exception:  # noqa: BLE001
+        plan = []
+    offers_json = json.dumps({"offers": [{
+        "nft_id": c["nft_id"], "collection": c["collection"], "number": c["number"],
+        "ask": c["ask"], "offer_price": f"{c['offer_price']:.2f}",
+        "discount_pct": round(c["discount_pct"], 2), "expiration_days": 1,
+    } for c in plan]}, ensure_ascii=False, indent=1).encode("utf-8")
+    bot.send_document(chat_id, "offers_plan.json", offers_json, caption=f"план офферов: {len(plan)}")
+    bot.send(chat_id, "📤 Экспорт отправлен: giftflip_trades.csv + giftflip_report.txt + offers_plan.json")
 
 
 def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, now: float) -> None:

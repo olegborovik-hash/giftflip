@@ -72,6 +72,11 @@ CREATE TABLE IF NOT EXISTS sales (
   collection TEXT, model TEXT, backdrop TEXT, symbol TEXT, number INTEGER, price REAL,
   UNIQUE(nft_id, created_at)
 );
+CREATE TABLE IF NOT EXISTS paper_offers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, nft_id TEXT, collection_id TEXT, collection TEXT,
+  model TEXT, backdrop TEXT, number INTEGER, ask REAL, offer_price REAL, resale REAL,
+  expires_ts REAL, status TEXT DEFAULT 'pending', resolved_ts REAL, sale_price REAL, pnl REAL
+);
 CREATE INDEX IF NOT EXISTS idx_lots_seen ON lots(last_seen_ts);
 CREATE INDEX IF NOT EXISTS idx_trades_status ON trades(status);
 """
@@ -121,6 +126,9 @@ class Config:
     max_target_age_hours: float = 24.0  # F2 ask must be listed within this many hours (stale asks are not a target)
     exit_reference: str = "collection"  # "collection": target = second cheapest other lot - 0.01 (no cheaper substitutes); "pair": legacy F2 ask
     min_floor_gap: float = 2.0  # collection mode: the second cheapest lot must be at least this many GRAM above the entry
+    paper_offers: bool = True  # simulate lowball offers (0.5 GRAM target) and track acceptances from sales feed
+    paper_offers_target: float = 0.5
+    paper_offers_max_active: int = 10
     max_model_hold_hours: float = 0.0  # deprecated (disappearance-based); see min_sale_prob_12h
     model_speed_min_events: int = 3
     model_speed_min_hours: float = 2.0
@@ -463,6 +471,56 @@ class Engine:
 
         # 3. signals: new/price-dropped lots below previous pair floor; pair-gap candidates
         new_signals: list[dict] = []
+        if cfg.exit_reference == "collection":
+            # floor-outlier: cheapest lot of the collection below the previous floor and at least
+            # `min_floor_gap` GRAM cheaper than the next cheapest lot; sell just below that second lot
+            for _cid, _arr in col_prices.items():
+                if len(_arr) < 2:
+                    continue
+                _p1, _n1 = _arr[0]
+                _p2, _n2 = _arr[1]
+                if _p2 - _p1 < cfg.min_floor_gap:
+                    continue
+                _it1 = current_items.get(_n1)
+                if not _it1:
+                    continue
+                _col = col_by_id.get(_cid, {})
+                _sales = int(_col.get("sales_24h_count") or 0)
+                if _sales < cfg.min_sales_24h:
+                    continue
+                _listed = int(_col.get("listed_count") or 0)
+                _turn = (_sales / _listed) if _listed else 0.0
+                if _turn < cfg.min_turnover:
+                    continue
+                _refs = [v for v in (vwap_by_id.get(_cid), avg_by_id.get(_cid)) if v and v > 0]
+                if not _refs:
+                    continue
+                _pf = prev_col_floor.get(_cid)
+                if _pf and _p1 >= _pf:
+                    continue  # entry must be below the previous collection floor
+                if not _pf and _p1 >= min(_refs) * 0.95:
+                    continue  # first poll / no previous floor: must be clearly under real sale prices
+                _exit = max(0.01, _p2 - 0.01)
+                _exp = _exit * (1 - cfg.fee) - _p1
+                if _exp < cfg.min_profit:
+                    continue
+                if _exit > _p1 * cfg.max_gap_ratio:
+                    continue
+                if _exit > min(_refs) * cfg.max_exit_to_vwap:
+                    continue
+                _model, _bd = parse_pair(_it1)
+                if _sale_gate(_cid, _model, _exp) is None:
+                    slow_skipped += 1
+                    continue
+                if self._signal_exists(_n1, _p1):
+                    continue
+                new_signals.append({
+                    "ts": now, "collection_id": _cid, "collection": _col.get("name", "?"),
+                    "model": _model, "backdrop": _bd, "nft_id": _n1, "entry": _p1, "exit_ask": _exit,
+                    "expected_net": _exp, "discount_pct": (1 - _p1 / (_exit + 0.01)) * 100,
+                    "pair_depth": sum(1 for pr, _ in _arr if abs(pr - _p1) < 0.011), "turnover": _turn,
+                    "sales_24h": _sales, "source": "floor_gap", "target_nft_id": _n2,
+                })
         for nid, it in current_items.items():
             price = float(it.get("price") or 0)
             model, backdrop = parse_pair(it)
@@ -528,7 +586,7 @@ class Engine:
         # pair's own order book (cached), so F2 is visible even when it is not
         # among the collection's 50 cheapest lots
         enriched_pairs: dict[tuple[str, str, str], list[dict]] = dict(current_pairs)
-        if cfg.pairs_sample > 0:
+        if cfg.exit_reference != "collection" and cfg.pairs_sample > 0:
             by_col_pairs: dict[str, list[tuple[float, tuple[str, str, str]]]] = {}
             for key, lots in current_pairs.items():
                 if key[0] not in col_by_id:
@@ -856,6 +914,8 @@ class Engine:
         self.last_poll_ts = now
         self._set_meta("last_poll_ts", repr(now))
         self._set_meta("poll_count", str(self.poll_count))
+        if cfg.paper_offers:
+            self._track_paper_offers(now)
         self._con.commit()
         t_end = time.monotonic()
         try:
@@ -1004,6 +1064,18 @@ class Engine:
                     "AND COALESCE(competitor_bought,0)=0",
                     (nid, ts, ts - 1800.0),
                 )
+            # paper offers: a purchase at/below our offer price = the seller accepted such an offer
+            if nid and price > 0:
+                for of in self._con.execute(
+                    "SELECT id, offer_price, resale FROM paper_offers WHERE nft_id=? AND status='pending' "
+                    "AND ts <= ? AND expires_ts >= ?", (nid, ts, ts),
+                ).fetchall():
+                    if price <= float(of["offer_price"]) + 0.011:
+                        pnl = float(of["resale"]) * (1 - self.cfg.fee) - float(of["offer_price"]) - 0.01
+                        self._con.execute(
+                            "UPDATE paper_offers SET status='accepted', resolved_ts=?, sale_price=?, pnl=? WHERE id=?",
+                            (ts, price, pnl, of["id"]),
+                        )
         return added
 
     def _sync_sales(self, now: float) -> int:
@@ -1139,6 +1211,34 @@ class Engine:
             sold = int(row["sold"] or 0)
             out[k] = {"eligible": n, "sold": sold, "prob": (sold / n) if n else None}
         return out
+
+    def _track_paper_offers(self, now: float) -> int:
+        """Records lowball offers from offer_candidates() and resolves them against the sales feed."""
+        self._con.execute(
+            "UPDATE paper_offers SET status='expired', resolved_ts=? WHERE status='pending' AND expires_ts <= ?",
+            (now, now),
+        )
+        active = int(self._con.execute(
+            "SELECT COUNT(*) c FROM paper_offers WHERE status='pending'").fetchone()["c"] or 0)
+        room = self.cfg.paper_offers_max_active - active
+        if room <= 0:
+            return 0
+        added = 0
+        for c in self.offer_candidates(limit=max(1, room * 2), target=self.cfg.paper_offers_target):
+            if self._con.execute(
+                    "SELECT 1 FROM paper_offers WHERE nft_id=? AND ts > ? LIMIT 1",
+                    (c["nft_id"], now - 86400.0)).fetchone():
+                continue
+            self._con.execute(
+                "INSERT INTO paper_offers(ts,nft_id,collection_id,collection,model,backdrop,number,ask,"
+                "offer_price,resale,expires_ts,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (now, c["nft_id"], c["collection_id"], c["collection"], c["model"], c["backdrop"],
+                 c["number"], c["ask"], c["offer_price"], c["resale"], now + 86400.0, "pending"),
+            )
+            added += 1
+            if added >= room:
+                break
+        return added
 
     def offer_candidates(self, limit: int = 10, target: float = 0.5,
                          max_discount: float = 25.0) -> list[dict]:
@@ -1506,6 +1606,12 @@ class Engine:
             "portfolios": port, "per_collection": per_col, "hazards": hazards,
             "sale_stats": self.confirmed_sale_stats(now),
             "competition": self.competition_estimate(now),
+            "paper_offers": {
+                "pending": int(self._con.execute("SELECT COUNT(*) c FROM paper_offers WHERE status='pending'").fetchone()["c"] or 0),
+                "accepted": int(self._con.execute("SELECT COUNT(*) c FROM paper_offers WHERE status='accepted'").fetchone()["c"] or 0),
+                "expired": int(self._con.execute("SELECT COUNT(*) c FROM paper_offers WHERE status='expired'").fetchone()["c"] or 0),
+                "pnl": float(self._con.execute("SELECT COALESCE(SUM(pnl),0) s FROM paper_offers WHERE status='accepted'").fetchone()["s"] or 0.0),
+            },
             "last_error": self.last_error,
         }
 

@@ -347,6 +347,13 @@ def offers(engine, limit: int = 10) -> tuple[str, dict]:
             f"<b>{c['offer_price']:.2f}</b> (−{c['discount_pct']:.1f}%) · "
             f"<b>{_both(c['expected_net'], rate, True)}</b> · P12 {c['sale_prob_12h']*100:.0f}%"
         )
+    po = engine.stats().get("paper_offers") or {}
+    if po and (po.get("pending") or po.get("accepted") or po.get("expired")):
+        pnl_usd = po.get("pnl")
+        lines.append(
+            f"<i>Paper-офферы: ждут {po.get('pending', 0)} · принято {po.get('accepted', 0)} · "
+            f"истекло {po.get('expired', 0)} · PnL {_both(pnl_usd, rate, True)}</i>"
+        )
     return "\n".join(lines), _kb(NAV_BACK)
 
 

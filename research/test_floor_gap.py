@@ -99,6 +99,21 @@ oc = cands[0]
 assert oc["nft_id"] == "L1" and oc["ask"] == 10.0 and abs(oc["offer_price"] - 9.29) < 1e-9, oc
 assert abs(oc["expected_net"] - 0.5) < 1e-6 and oc["discount_pct"] > 5, oc
 print("offers ok: ask 10.0 -> offer 9.29 (-7.1%), resale at floor nets +0.50 GRAM")
+# paper offer acceptance: confirmed purchase at/below our offer -> accepted +0.50 GRAM
+_now = time.time()
+_action = {
+    "type": "purchase", "amount": "9.29",
+    "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_now + 60)),
+    "nft": {"id": "L1", "collection_id": C1, "name": "TestCol", "price": "9.29",
+            "attributes": [{"type": "model", "value": "M1"}, {"type": "backdrop", "value": "B1"},
+                           {"type": "symbol", "value": "Sym"}]},
+}
+e._ingest_sale_actions([_action], _now)
+po = [dict(r) for r in e._con.execute("SELECT * FROM paper_offers")]
+assert len(po) == 1 and po[0]["status"] == "accepted" and abs(po[0]["pnl"] - 0.5) < 0.02, po
+st = e.stats()["paper_offers"]
+assert st["accepted"] == 1 and st["pending"] == 0 and abs(st["pnl"] - 0.5) < 0.02, st
+print("paper offer accepted ok: pnl", round(po[0]["pnl"], 2), "stats", st)
 e._con.close()
 
 # 3. unique cheap outlier below the next lot: 9.0 -> 12.0-0.01 = 11.99, +2.75 GROSS
