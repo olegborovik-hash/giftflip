@@ -136,6 +136,13 @@ try:
 except RuntimeError:
     pass
 print("offers ok:", fp.calls)
+# offers respect the budget: 30.01 fits in 50, next ones are skipped_budget
+big_offers = [{"nft_id": "x1", "collection": "C", "offer_price": Decimal("30")},
+              {"nft_id": "x2", "collection": "C", "offer_price": Decimal("30")},
+              {"nft_id": "x3", "collection": "C", "offer_price": Decimal("30")}]
+r = run_offers(big_offers, live=False, journal_path=JOURNAL, max_budget=Decimal("50"))
+assert [x["result"] for x in r] == ["offer_planned", "skipped_budget", "skipped_budget"], r
+print("offers budget ok: 30.01 fits 50 GRAM, rest skipped")
 
 # 6) manage_positions: dry-run -> step 1 (-5%); live -> list_nft; next call -> step 2 (-10%); sold detection
 mj = "data/_test_manage_journal.jsonl"

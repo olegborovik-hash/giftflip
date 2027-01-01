@@ -850,4 +850,8 @@ Chill 10.99 > 9.28 → отказ; Toy Bear 61.99 > 61.57 → отказ). Ес�
 (4) Тесты: `test_floor_gap` (+принятие paper-оффера 9.29 → accepted +0.50), `test_ui` (+offers);
 все тесты и `verify_all` OK. Чистый перезапуск: супервизор pid **66716**, раннер pid **37208**
 (23:08:39, 652 мин до 10:00 02.01; poll#0 36.5 с fetch=34.6 pair=1.9 — пары не качаются;
-paper_offers pending 10; signals 0/events 0).
+paper_offers pending 10; signals 0/events 0). (5) Скорость подтверждена: poll'ы 17–20 с + 4 с
+(fetch 16–17 с, pair=0.0 с — книги пар не качаются); paper_offers pending 10. (6) `live.py --offers`
+теперь с бюджетом/резервом: `max_budget`, `reserve_pct` (CLI 25%), каждый оффер = цена+0.01 сбор;
+лишние офферы → `skipped_budget`, halt при auth/>3 API-ошибках; тест (`30+30+30` при бюджете 50 →
+1 planned + 2 skipped_budget).

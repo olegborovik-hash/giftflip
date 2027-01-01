@@ -371,6 +371,9 @@ def run_offers(
     journal_path: Path = DEFAULT_JOURNAL,
     rps: float = 1.0,
     max_offers: int = 20,
+    max_budget: Decimal = Decimal("50"),
+    reserve_pct: float = 0.0,
+    max_api_errors: int = 3,
 ) -> list[dict]:
     """Places individual offers (one request each: Partner API has no bulk single-offer call).
 
@@ -383,7 +386,38 @@ def run_offers(
         raise RuntimeError("live mode requires partner token (PORTALS_PARTNER_TOKEN / .secrets file)")
     if live and partner is None:
         partner = _partner(token, None, rps)
-    targets = offers[:max_offers]
+    balance = None
+    if live and partner is not None:
+        try:
+            w = partner.wallet()
+            if isinstance(w, dict) and w.get("balance") is not None:
+                balance = Decimal(str(w["balance"]))
+        except Exception:  # noqa: BLE001
+            balance = None
+    capital = balance if balance is not None else max_budget
+    spendable = capital
+    if reserve_pct > 0:
+        spendable = max(Decimal("0"), capital - capital * Decimal(str(reserve_pct)) / Decimal("100"))
+    budget_left = max(Decimal("0"), min(max_budget, spendable))
+    targets: list[dict] = []
+    skipped: list[dict] = []
+    for o in offers[:max_offers]:
+        price = _d(o["offer_price"])
+        cost = price + Decimal("0.01")  # offer price frozen + 0.01 GRAM fee
+        rec0 = {
+            "kind": "offer", "nft_id": o["nft_id"], "collection": o.get("collection", "?"),
+            "offer_price": _fmt_money(price), "mode": "live" if live else "dry_run",
+        }
+        if cost > budget_left:
+            rec0["result"] = "skipped_budget"
+            skipped.append(rec0)
+            continue
+        budget_left -= cost
+        targets.append(o)
+    halt = {"flag": False, "errors": 0}
+
+    def _auth_error(msg: str) -> bool:
+        return any(x in msg for x in ("401", "403", "READ_ONLY", "BANNED", "FREE_PLAN", "INVALID_KEY"))
 
     def _place(o):
         rec = {
@@ -393,10 +427,17 @@ def run_offers(
         if not live:
             rec["result"] = "offer_planned"
             return rec
+        if halt["flag"]:
+            rec["result"] = "halted_api_errors"
+            return rec
         try:
             partner.create_offer(o["nft_id"], _fmt_money(_d(o["offer_price"])), int(o.get("expiration_days") or 1))
             rec["result"] = "offer_placed"
         except PartnerError as exc:
+            msg = str(exc)
+            halt["errors"] += 1
+            if _auth_error(msg) or halt["errors"] >= max(1, max_api_errors):
+                halt["flag"] = True
             rec["result"] = f"offer_error: {exc}"
         return rec
 
@@ -406,9 +447,9 @@ def run_offers(
         # starts are staggered by the partner client throttle (1/rps free; parallel on 5/20 rps plans)
         with ThreadPoolExecutor(max_workers=min(5, max(1, len(targets))), thread_name_prefix="gf-offer") as ex:
             out = list(ex.map(_place, targets))
-    for rec in out:
+    for rec in out + skipped:
         _journal(journal_path, rec)
-    return out
+    return out + skipped
 
 
 def best_broad_bid(partner, collection_id: str, fee: Decimal = Decimal("0.02")) -> dict | None:
@@ -615,7 +656,8 @@ def main(argv: list[str] | None = None) -> int:
         offers = load_offers(args.offers)
         print(f"offers loaded: {len(offers)} | mode: {'LIVE' if args.live else 'DRY-RUN'}")
         for r in run_offers(offers, live=args.live, confirm=args.confirm, token=token, rps=args.rps,
-                            journal_path=Path(args.journal)):
+                            journal_path=Path(args.journal), max_budget=Decimal(str(args.max_budget)),
+                            reserve_pct=args.reserve_pct, max_api_errors=args.max_api_errors):
             print(f"  {r['result']:28} {r['nft_id']} {r['collection']} offer {r['offer_price']} GRAM")
         return 0
     if not args.candidates:
