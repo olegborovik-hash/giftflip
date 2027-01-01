@@ -53,6 +53,27 @@ def _kb(rows: list[list[tuple[str, str]]]) -> dict:
     return {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in rows]}
 
 
+PORTALS_LOT_URL = "https://t.me/portals_market_bot/market?startapp=gift_{nft_id}"
+
+
+def lot_url(nft_id: str | None) -> str | None:
+    """Deep link to this exact lot's card in the Portals market mini-app (buy button)."""
+    if not nft_id:
+        return None
+    return PORTALS_LOT_URL.format(nft_id=nft_id)
+
+
+def lot_link(name, number, nft_id: str | None, limit: int = 18) -> str:
+    """Clickable HTML «Name #number» -> Portals lot card; plain text when id/number are missing."""
+    text = esc(str(name if name is not None else "?")[:limit])
+    if number not in (None, ""):
+        text += f" #{number}"
+    url = lot_url(nft_id)
+    if url:
+        return f'<a href="{html.escape(url, quote=True)}">{text}</a>'
+    return text
+
+
 NAV_MAIN = [
     [("🔥 Сейчас", "now"), ("📊 Статус", "status")],
     [("📈 Отчёт", "report"), ("🧾 Сделки", "closed")],
@@ -197,7 +218,8 @@ def positions(engine, page: int = 1) -> tuple[str, dict]:
     total = engine.stats()["open"]
     page = max(1, int(page))
     rows = engine._con.execute(
-        "SELECT * FROM trades WHERE status='open' ORDER BY id DESC LIMIT ? OFFSET ?",
+        "SELECT t.*, l.number AS number FROM trades t LEFT JOIN lots l ON l.nft_id = t.nft_id "
+        "WHERE t.status='open' ORDER BY t.id DESC LIMIT ? OFFSET ?",
         (PAGE_SIZE, (page - 1) * PAGE_SIZE),
     ).fetchall()
     if not rows:
@@ -207,7 +229,8 @@ def positions(engine, page: int = 1) -> tuple[str, dict]:
     lines = [f"💼 <b>Открытые</b> · {total} · стр. {page}/{pages}"]
     for t in rows:
         lines.append(
-            f"#{t['id']} {esc(t['collection'][:13])} {esc(t['model'][:9])}/{esc(t['backdrop'][:7])} · "
+            f"#{t['id']} {lot_link(t['collection'], t['number'], t['nft_id'], 13)} "
+            f"{esc(t['model'][:9])}/{esc(t['backdrop'][:7])} · "
             f"{t['entry']:.2f}→{t['exit_ask']:.2f} · {_both(t['expected_net'], rate, True)} · P24 {t['prob_24h']:.0%}"
         )
     return "\n".join(lines), _page_kb("positions", page, total)
@@ -215,7 +238,8 @@ def positions(engine, page: int = 1) -> tuple[str, dict]:
 
 def top(engine) -> tuple[str, dict]:
     rows = engine._con.execute(
-        "SELECT * FROM trades WHERE status='open' ORDER BY expected_net DESC LIMIT 12"
+        "SELECT t.*, l.number AS number FROM trades t LEFT JOIN lots l ON l.nft_id = t.nft_id "
+        "WHERE t.status='open' ORDER BY t.expected_net DESC LIMIT 12"
     ).fetchall()
     if not rows:
         return "🏆 Открытых позиций нет.", _kb(NAV_BACK)
@@ -223,7 +247,8 @@ def top(engine) -> tuple[str, dict]:
     lines = ["🏆 <b>Топ открытых</b>"]
     for i, t in enumerate(rows, 1):
         lines.append(
-            f"{i}. {esc(t['collection'][:13])} {esc(t['model'][:9])}/{esc(t['backdrop'][:7])} · "
+            f"{i}. {lot_link(t['collection'], t['number'], t['nft_id'], 13)} "
+            f"{esc(t['model'][:9])}/{esc(t['backdrop'][:7])} · "
             f"{t['entry']:.2f}→{t['exit_ask']:.2f} · {_both(t['expected_net'], rate, True)}"
         )
     return "\n".join(lines), _kb(NAV_BACK)
@@ -246,7 +271,8 @@ def signals(engine, page: int = 1) -> tuple[str, dict]:
     total = engine._con.execute("SELECT COUNT(*) c FROM signals").fetchone()["c"]
     page = max(1, int(page))
     rows = engine._con.execute(
-        "SELECT * FROM signals ORDER BY id DESC LIMIT ? OFFSET ?", (PAGE_SIZE, (page - 1) * PAGE_SIZE)
+        "SELECT s.*, l.number AS number FROM signals s LEFT JOIN lots l ON l.nft_id = s.nft_id "
+        "ORDER BY s.id DESC LIMIT ? OFFSET ?", (PAGE_SIZE, (page - 1) * PAGE_SIZE)
     ).fetchall()
     if not rows:
         return "📡 Сигналов пока нет.", _kb(NAV_BACK)
@@ -257,7 +283,8 @@ def signals(engine, page: int = 1) -> tuple[str, dict]:
     for s in rows:
         lines.append(
             f"{icons.get(s['status'], '•')} {time.strftime('%H:%M', time.localtime(s['ts']))} "
-            f"{esc(s['collection'][:13])} {esc(s['model'][:9])}/{esc(s['backdrop'][:7])} · "
+            f"{lot_link(s['collection'], s['number'], s['nft_id'], 13)} "
+            f"{esc(s['model'][:9])}/{esc(s['backdrop'][:7])} · "
             f"{s['entry']:.2f}→{s['exit_ask']:.2f} · {_both(s['expected_net'], rate, True)}"
         )
     return "\n".join(lines), _page_kb("signals", page, total)
@@ -285,7 +312,8 @@ def now_view(engine, page: int = 1, page_size: int = 10) -> tuple[str, dict]:
     base_idx = (page - 1) * page_size
     for i, o in enumerate(opps, base_idx + 1):
         lines.append(
-            f"{i}. <b>{esc(o['collection'][:16])}</b> {esc(o['model'][:10])}/{esc(o['backdrop'][:8])} · "
+            f"{i}. <b>{lot_link(o['collection'], o.get('number'), o.get('nft_id'), 18)}</b> "
+            f"{esc(o['model'][:10])}/{esc(o['backdrop'][:8])} · "
             f"{o['price']:.2f}→{o['exit_ask']:.2f} · <b>{_both(o['expected_now'], rate, True)}</b> · {o['age_min']:.0f}м"
         )
     l24 = s.get("last24h") or {}
@@ -357,6 +385,7 @@ GUIDE = (
     "• <b>🔥 Сейчас</b> — лоты для ручной покупки в Portals.\n"
     "• <b>🚀 Live</b> — готовность реальной торговли.\n"
     "• <b>Модели</b> — покупаю только быстро продающиеся (оценка по исчезновению лотов), залежавшиеся пропускаю.\n"
+    "• <b>Ссылка</b> — нажми на название подарка с номером (#) — откроется его лот в Portals для покупки.\n"
     "• <b>Ошибка движка</b> — неожиданный сбой; 502/503 Portals ретраятся и пишутся как warn.\n"
     "• <b>🚨 Горячий сигнал</b> — пуш при возможности ≥ 2 GRAM.\n\n"
     "<i>paper-режим · прибыль в $ по курсу Portals, GRAM в скобках · только Portals.</i>"
@@ -425,7 +454,8 @@ def closed(engine, page: int = 1) -> tuple[str, dict]:
     total = s["closed"]
     page = max(1, int(page))
     rows = engine._con.execute(
-        "SELECT * FROM trades WHERE status='closed' ORDER BY id DESC LIMIT ? OFFSET ?",
+        "SELECT t.*, l.number AS number FROM trades t LEFT JOIN lots l ON l.nft_id = t.nft_id "
+        "WHERE t.status='closed' ORDER BY t.id DESC LIMIT ? OFFSET ?",
         (PAGE_SIZE, (page - 1) * PAGE_SIZE),
     ).fetchall()
     pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
@@ -439,7 +469,8 @@ def closed(engine, page: int = 1) -> tuple[str, dict]:
     lines = [head]
     for t in rows:
         lines.append(
-            f"#{t['id']} {esc(t['collection'][:14])} {esc(t['model'][:10])}/{esc(t['backdrop'][:8])} · "
+            f"#{t['id']} {lot_link(t['collection'], t['number'], t['nft_id'], 14)} "
+            f"{esc(t['model'][:10])}/{esc(t['backdrop'][:8])} · "
             f"{t['entry']:.2f}→{t['exit_price']:.2f} · <b>{_both(t['pnl'], rate, True)}</b>"
         )
     return "\n".join(lines), _page_kb("closed", page, total)

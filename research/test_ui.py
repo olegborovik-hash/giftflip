@@ -35,6 +35,14 @@ assert "Выше издержки" in st_txt and "$" in st_txt and len(st_txt) <
 print("stress view: fees scenario + USD present, len", len(st_txt))
 now_txt, now_kb = ui.render(e, "now")
 assert "Лучшие возможности сейчас" in now_txt and "За 24ч" in now_txt and len(now_txt) <= 4096
+# gift name + number is a clickable link to the exact Portals lot card
+for view_key in ("positions", "signals", "closed"):
+    vtxt = ui.render(e, view_key)[0]
+    assert "https://t.me/portals_market_bot/market?startapp=gift_" in vtxt, (view_key, vtxt[:300])
+    assert " #" in vtxt, (view_key, vtxt[:300])
+print("lot links (name #number -> Portals card) ok in positions/signals/closed")
+assert ui.lot_link("Pool Float", 165844, "abc-123") == '<a href="https://t.me/portals_market_bot/market?startapp=gift_abc-123">Pool Float #165844</a>'
+assert ui.lot_link("Pool Float", None, None) == "Pool Float"
 live_txt, _ = ui.render(e, "live")
 assert "Live-пилот" in live_txt and "Ключ Partner API" in live_txt and "24 ч" in live_txt
 err_txt, _ = ui.render(e, "errors")

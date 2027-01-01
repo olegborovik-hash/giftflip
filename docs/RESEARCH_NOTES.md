@@ -217,6 +217,19 @@
 по модели. Warnings: причинная выборка мала (n=150), фильтр — прокси по исчезновениям (не только
 продажи), на свежей БД первые часы действует fallback коллекции.
 
+### Ссылки на конкретный лот Portals (обновление 01.01.2027 ~15:45)
+
+- В `docs.portals.tg` deep-link на подарок не описан (только `t.me/portals/market?startapp=to_partnerapi`).
+- Внешний research (`research/gift-sniper-ext/gift-sniper-main/gift_sniper/notifier.py`, тесты
+  `test_build_keyboard_button_uses_confirmed_lot_deep_link`, `PORTALS_DEEP_LINK_CONFIRMED = True`)
+  подтверждает рабочий per-lot deep-link в мини-апп Portals:
+  `https://t.me/portals_market_bot/market?startapp=gift_<external_id>`, где `external_id` — `id`
+  листинга (UUID из публичного API; хвост `_mpb14p` из share-ссылки не нужен). Открывает карточку
+  именно этого лота с кнопкой покупки.
+- Используем его в боте и дашборде: `ui.lot_url()` / `ui.lot_link()` → «Название #номер» (номер —
+  `external_collection_number` из API). Бот отслеживает реальные лоты; ссылки ведут на реальные
+  карточки Portals.
+
 ## Открытые вопросы (исследовать)
 
 1. **Реальная цена исполнения на выходе**: продаются ли лоты по целевой цене F2 или надо

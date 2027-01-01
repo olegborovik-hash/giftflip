@@ -253,11 +253,15 @@ def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, 
         return
     with engine._lock:
         rows = engine._con.execute(
-            "SELECT id, collection, model, backdrop, entry, exit_ask, expected_net FROM trades WHERE id > ? ORDER BY id",
+            "SELECT t.id, t.collection, t.model, t.backdrop, t.entry, t.exit_ask, t.expected_net, t.nft_id, "
+            "l.number AS number FROM trades t LEFT JOIN lots l ON l.nft_id = t.nft_id "
+            "WHERE t.id > ? ORDER BY t.id",
             (state["last_trade_id"],),
         ).fetchall()
         closed = engine._con.execute(
-            "SELECT id, collection, pnl, exit_ts FROM trades WHERE status='closed' AND exit_ts > ? ORDER BY exit_ts",
+            "SELECT t.id, t.collection, t.pnl, t.exit_ts, t.nft_id, l.number AS number FROM trades t "
+            "LEFT JOIN lots l ON l.nft_id = t.nft_id "
+            "WHERE t.status='closed' AND t.exit_ts > ? ORDER BY t.exit_ts",
             (state["last_closed_ts"],),
         ).fetchall()
     for r in rows:
@@ -278,7 +282,8 @@ def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, 
         for t in state["pending_trades"][-6:]:
             usd = f" · ≈ +${t['expected_net'] * rate:.2f}" if rate else ""
             lines.append(
-                f"• {ui.esc(t['collection'][:18])} {ui.esc(t['model'][:12])}/{ui.esc(t['backdrop'][:10])} · "
+                f"• {ui.lot_link(t['collection'], t.get('number'), t.get('nft_id'), 18)} "
+                f"{ui.esc(t['model'][:12])}/{ui.esc(t['backdrop'][:10])} · "
                 f"{t['entry']:.2f}→{t['exit_ask']:.2f} · <b>{t['expected_net']:+.2f}</b> GRAM{usd}"
             )
         if len(state["pending_trades"]) > 6:
@@ -289,7 +294,10 @@ def notify_new_trades(bot: TgBot, engine: Engine, chats: set[int], state: dict, 
         lines.append(f"✅ Закрыто: <b>{len(state['pending_closed'])}</b> · сумма <b>{ssum:+.2f} GRAM</b>{usd}")
         for c in state["pending_closed"][-6:]:
             cusd = f" (${c['pnl'] * rate:+.2f})" if (rate and c.get("pnl") is not None) else ""
-            lines.append(f"• #{c['id']} {ui.esc(c['collection'][:18])} · <b>{c['pnl']:+.2f}</b>{cusd}")
+            lines.append(
+                f"• #{c['id']} {ui.lot_link(c['collection'], c.get('number'), c.get('nft_id'), 18)} · "
+                f"<b>{c['pnl']:+.2f}</b>{cusd}"
+            )
     text = "\n".join(lines)
     for cid in chats:
         bot.send(cid, text, reply_markup=ui._kb(ui.NOTIFY_KB))
@@ -309,8 +317,10 @@ def hot_alerts_scan(bot: TgBot, engine: Engine, chats: set[int], state: dict, *,
     now = now if now is not None else time.time()
     with engine._lock:
         rows = [dict(r) for r in engine._con.execute(
-            "SELECT id, ts, collection, model, backdrop, entry, exit_ask, expected_net, discount_pct, "
-            "status, source FROM signals WHERE id > ? ORDER BY id LIMIT 30", (state["last_signal_id"],)
+            "SELECT s.id, s.ts, s.collection, s.model, s.backdrop, s.nft_id, s.entry, s.exit_ask, "
+            "s.expected_net, s.discount_pct, s.status, s.source, l.number AS number "
+            "FROM signals s LEFT JOIN lots l ON l.nft_id = s.nft_id "
+            "WHERE s.id > ? ORDER BY s.id LIMIT 30", (state["last_signal_id"],)
         )]
     if not rows:
         return 0
@@ -329,7 +339,8 @@ def hot_alerts_scan(bot: TgBot, engine: Engine, chats: set[int], state: dict, *,
         usd = f" · ≈ +${r['expected_net'] * rate:.2f}" if rate else ""
         stat = "✅ paper-вход открыт" if r["status"] == "filled" else "⏳ лот в листинге"
         lines.append(
-            f"• <b>{ui.esc(r['collection'][:18])}</b> {ui.esc(r['model'][:12])}/{ui.esc(r['backdrop'][:10])}\n"
+            f"• <b>{ui.lot_link(r['collection'], r.get('number'), r.get('nft_id'), 18)}</b> "
+            f"{ui.esc(r['model'][:12])}/{ui.esc(r['backdrop'][:10])}\n"
             f"   вход {r['entry']:.2f} → цель {r['exit_ask']:.2f} · <b>+{r['expected_net']:.2f}</b> GRAM{usd} · "
             f"диск. {r['discount_pct']:.1f}% · {stat}"
         )

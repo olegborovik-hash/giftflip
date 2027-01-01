@@ -101,6 +101,8 @@
   .opp.featured{border-color:var(--acc)}
   .opp .cap{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--mut);margin-bottom:4px}
   .opp .name{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .opp .name a{color:inherit;text-decoration:none}
+  .opp .name a:hover{text-decoration:underline}
   .opp .pair{font-size:11.5px;color:var(--mut);margin-bottom:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .opp .exp{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
   .opp .sub{font-size:11px;color:var(--mut);margin-top:3px}
@@ -524,7 +526,7 @@ function render(st) {
     <div class="card opp${i === 0 ? ' featured' : ''}">
       <div class="cap">${i === 0 ? '<span class="tag hot">топ</span>' : `<span class="tag ${o.status === 'filled' ? 'ok' : 'acc'}">${o.status === 'filled' ? 'paper-вход' : 'сигнал'}</span>`}
         <span>${Math.round(o.age_min)} мин назад</span></div>
-      <div class="name">${esc(o.collection)}</div>
+      <div class="name">${o.nft_id ? `<a href="https://t.me/portals_market_bot/market?startapp=gift_${encodeURIComponent(o.nft_id)}" target="_blank" rel="noopener">${esc(o.collection)}${o.number != null ? ' #' + o.number : ''}</a>` : esc(o.collection)}</div>
       <div class="pair">${esc(o.model)} / ${esc(o.backdrop)}</div>
       <div class="exp ${cls(o.expected_now)}">${o.expected_usd != null ? usdStr(o.expected_usd, 2, true) : num(o.expected_now, 2, true) + ' G'}</div>
       <div class="sub">${num(o.expected_now, 2, true)} GRAM · вход ${num(o.price)} → цель ${num(o.exit_ask)} · диск. ${num(o.discount_pct, 1)}%</div>

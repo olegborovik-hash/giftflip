@@ -220,7 +220,8 @@ class Engine:
             last_poll = now
         rows = self._con.execute(
             "SELECT s.id, s.ts, s.collection, s.model, s.backdrop, s.nft_id, s.entry AS sig_entry, s.exit_ask, "
-            "s.expected_net AS sig_expected, s.source, s.status, s.discount_pct, l.price AS live_price "
+            "s.expected_net AS sig_expected, s.source, s.status, s.discount_pct, l.price AS live_price, "
+            "l.number AS number "
             "FROM signals s JOIN lots l ON l.nft_id = s.nft_id AND l.gone_ts IS NULL AND l.last_seen_ts = ? "
             "WHERE s.ts > ? AND s.status IN ('pending', 'filled') "
             "ORDER BY (s.exit_ask * ? - l.price) DESC LIMIT ?",

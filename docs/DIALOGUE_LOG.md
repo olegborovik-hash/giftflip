@@ -643,3 +643,18 @@ bad −0.96 vs −1.14, P50 +8.41/+6.68; ≤6ч — n=87 (58%), EV +0.88/+0.77, 
 тесты (`fast_fill`, `engine_unit`, `filters`, `restart`, `ui`, `live`) OK. (4) Раннер перезапущен
 супервизором (pid **33688**, 1125 мин до 10:00 02.01, `--max-hold-hours 12`; часы ПК к этому моменту
 показывали 15:15; в чистом прогоне накопилось 160 сигналов/129 сделок, 0 error, 3 warn).
+
+**01.01.2027 ~15:45 (вопрос «реальные ли лоты отслеживает бот?» + «пусть дает ссылку на подарок с
+названием и номером, где купить»):** (1) Подтверждено: бот отслеживает **реальные** лоты Portals
+(публичный API: `collections`, `nfts/search`, `nfts/search?ids=`, `nfts/{id}`, `metrics`); в БД
+хранятся реальные `nft_id` (UUID), `external_collection_number`, `listed_at`, цены; paper — только
+сделки/выход. (2) Deep-link на конкретный лот: `https://t.me/portals_market_bot/market?startapp=gift_<nft_id>`
+(подтверждено в внешнем research `research/gift-sniper-ext/gift-sniper-main/gift_sniper/notifier.py`,
+`PORTALS_DEEP_LINK_CONFIRMED=True`; в docs.portals.tg только `to_partnerapi`). Добавлены
+`ui.lot_url()`/`ui.lot_link()` — HTML-ссылка «Название #номер»; применено в `/now`, `/signals`,
+`/positions`, `/top`, `/closed`, горячих алертах, уведомлениях о входе/закрытии, риск-алертах,
+GUIDE; `engine.opportunities()` и `webapp.collect_state` теперь отдают `number`, дашборд показывает
+название с номером ссылкой на карточку лота. (3) Тесты: `test_ui` (ссылки в positions/signals/closed
++ `lot_link`), `test_hot_alerts` (ссылка и `#123456` в горячем сигнале), `test_notify`,
+`test_engine_unit`, `test_chart`, `node --check` JS — OK. (4) Раннер перезапущен супервизором
+(новый pid, код с ссылками), docs обновлены.
