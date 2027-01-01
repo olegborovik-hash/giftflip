@@ -764,3 +764,20 @@ model override, ingestion, dynamic competition), `test_live` (+reserve/daily los
 `test_universe`, `test_fast_fill`, `test_engine_unit`, `test_restart`, `test_ui`, `test_stress`,
 `test_filters`, `compileall` — OK. (9) Раннер перезапущен супервизором: pid **6772** (19:57:31,
 843 мин до 10:00 02.01): sales feed работает (1 продажа, 2 коллекции бэкфилла, poll'ы 37–49 с).
+
+**01.01.2027 ~20:30–20:45 (пользователь: «откуда бот такие цифры берет» — скрин с Chill Flame #178111
+8.33 → цель 10.99, +2.44 GRAM / −24.2%):** разобрано: сигнал id145 `Chill Flame #178111 Revolt/Emerald`
+entry 8.33; F2 в той же паре — `#304600` по **11.00 GRAM, выставлен 2026-12-31 20:27 (26 ч назад)**
+при флоре коллекции 8.27 и VWAP24 **8.84** (реальные продажи 8.28–8.84). Бот взял цель = F2−0.01 =
+10.99 и `expected_net = 10.99×0.98 − 8.33 = 2.44 GRAM`; это реальный, но **залежавшийся и нереальный
+аск** (на 33% выше флора и на 24% выше VWAP) — «лажа» в модели цели: старый фильтр `exit_ask ≤
+1.5×VWAP` пропускал такое. Исправлено: `max_exit_to_vwap` теперь **кэп цели**, а не фильтр:
+`exit_ask = min(ask_target, floor(VWAP24 × 1.05, 0.01))` в обоих путях (`pair_gap`,
+`below_prev_floor`); дефолт `max_exit_to_vwap=1.05` (Config/runner/`start_night_run.ps1`);
+`discount_pct` считается от итоговой цели. Проверка на 149 сигналах прошлого прогона: с кэпом
+VWAP×1.05 и `expected_net ≥ 1` остаётся 68 (46%), средний ожидаемый net 3.16 GRAM; кейс Chill
+Flame #178111: цель 9.28, expected 0.76 < 1.0 → сигнал отсекается. Все тесты (`test_fast_fill`,
+`test_engine_unit`, `test_model_speed`, `test_universe`, `test_filters`, `test_restart`, `test_ui`,
+`test_live`, `test_stress`, `test_notify`, `test_chart`, `test_hot_alerts`, `test_risk_alerts`) — OK.
+Чистый перезапуск: супервизор pid **31404**, раннер pid **63424** (20:41:09, 799 мин до 10:00 02.01,
+чистая БД, VWAP-кэп цели активен).

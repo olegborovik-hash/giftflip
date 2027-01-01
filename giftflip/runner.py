@@ -437,7 +437,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pairs-pool", type=int, default=8)
     parser.add_argument("--pair-ttl", type=float, default=900.0)
     parser.add_argument("--max-gap-ratio", type=float, default=1.5)
-    parser.add_argument("--max-exit-to-vwap", type=float, default=1.5)
+    parser.add_argument("--max-exit-to-vwap", type=float, default=1.05,
+                        help="exit target is capped at VWAP24 * this (stale far F2 asks are not a real target)")
     parser.add_argument("--max-hold-hours", type=float, default=0.0,
                         help="deprecated (disappearance-based), ignored; see --min-sale-prob-12h")
     parser.add_argument("--min-sale-prob-12h", type=float, default=0.25,

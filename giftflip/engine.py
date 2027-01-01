@@ -117,7 +117,7 @@ class Config:
     hazard_haircut: float = 0.5  # share of floor-zone disappearances treated as sales (rest = delists/withdrawals)
     hazard_mult: float = 1.6  # λ calibration vs reality (research/calibrate_lambda.py: unlisted-proxy ×1.63 on 1h+6h)
     max_gap_ratio: float = 1.5  # ignore "too good" exits: exit_ask must be <= entry * max_gap_ratio
-    max_exit_to_vwap: float = 1.5  # exit_ask must be <= VWAP(24h, real sales) * this
+    max_exit_to_vwap: float = 1.05  # real exit target = min(pair ask target, VWAP24 * this) — caps stale F2 asks
     max_model_hold_hours: float = 0.0  # deprecated (disappearance-based); see min_sale_prob_12h
     model_speed_min_events: int = 3
     model_speed_min_hours: float = 2.0
@@ -456,14 +456,16 @@ class Engine:
                 new_or_drop = False
             if not new_or_drop:
                 continue
-            exit_ask = prev_floor - 0.01
+            ref_exit = prev_floor - 0.01
+            exit_ask = ref_exit
+            vwap = vwap_by_id.get(cid)
+            if vwap and vwap > 0:
+                vwap_cap = math.floor(vwap * cfg.max_exit_to_vwap * 100.0 + 1e-9) / 100.0
+                exit_ask = min(exit_ask, vwap_cap)
             expected = exit_ask * (1 - cfg.fee) - price
             if expected < cfg.min_profit:
                 continue
             if exit_ask > price * cfg.max_gap_ratio:
-                continue
-            vwap = vwap_by_id.get(cid)
-            if vwap and exit_ask > vwap * cfg.max_exit_to_vwap:
                 continue
             if _sale_gate(cid, model, expected) is None:
                 slow_skipped += 1
@@ -473,7 +475,7 @@ class Engine:
             sig = {
                 "ts": now, "collection_id": cid, "collection": col.get("name", "?"), "model": model,
                 "backdrop": backdrop, "nft_id": nid, "entry": price, "exit_ask": exit_ask,
-                "expected_net": expected, "discount_pct": (1 - price / prev_floor) * 100,
+                "expected_net": expected, "discount_pct": (1 - price / (exit_ask + 0.01)) * 100,
                 "pair_depth": len(current_pairs.get(key, [])), "turnover": turnover,
                 "sales_24h": int(col.get("sales_24h_count") or 0), "source": "below_prev_floor",
                 "target_nft_id": None,
@@ -543,15 +545,17 @@ class Engine:
             f1 = float(lots[0]["price"]); f2 = float(lots[1]["price"])
             if f1 <= 0:
                 continue
+            cid, model, backdrop = key
             exit_ask = f2 - 0.01
+            vwap = vwap_by_id.get(cid)
+            if vwap and vwap > 0:
+                # F2 can be a stale ask far above the market: cap the target by real VWAP24
+                vwap_cap = math.floor(vwap * cfg.max_exit_to_vwap * 100.0 + 1e-9) / 100.0
+                exit_ask = min(exit_ask, vwap_cap)
             expected = exit_ask * (1 - cfg.fee) - f1
             if expected < cfg.min_profit:
                 continue
             if exit_ask > f1 * cfg.max_gap_ratio:
-                continue
-            cid, model, backdrop = key
-            vwap = vwap_by_id.get(cid)
-            if vwap and exit_ask > vwap * cfg.max_exit_to_vwap:
                 continue
             col = col_by_id.get(cid, {})
             if int(col.get("sales_24h_count") or 0) < cfg.min_sales_24h:
@@ -571,7 +575,7 @@ class Engine:
             new_signals.append({
                 "ts": now, "collection_id": cid, "collection": col.get("name", "?"), "model": model,
                 "backdrop": backdrop, "nft_id": nid, "entry": f1, "exit_ask": exit_ask,
-                "expected_net": expected, "discount_pct": (1 - f1 / f2) * 100,
+                "expected_net": expected, "discount_pct": (1 - f1 / (exit_ask + 0.01)) * 100,
                 "pair_depth": len(lots), "turnover": turnover,
                 "sales_24h": int(col.get("sales_24h_count") or 0), "source": "pair_gap",
                 "target_nft_id": lots[1].get("id"),  # F2 lot we plan to sell against

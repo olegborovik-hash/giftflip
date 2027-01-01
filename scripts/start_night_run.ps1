@@ -30,7 +30,7 @@ $argList = @(
     "--pairs-pool", "8",
     "--pair-ttl", "900",
     "--max-gap-ratio", "1.5",
-    "--max-exit-to-vwap", "1.5",
+    "--max-exit-to-vwap", "1.05",
     "--min-sale-prob-12h", "$MinSaleProb12h",
     "--min-realizable-profit", "$MinRealizableProfit",
     "--high-ticket-slots", "$HighTicketSlots",
