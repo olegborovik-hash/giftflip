@@ -40,7 +40,8 @@ log("=" * 90)
 for mod in ("giftflip.portals", "giftflip.portals_partner", "giftflip.scanner", "giftflip.planner",
             "giftflip.watch", "giftflip.engine", "giftflip.stress", "giftflip.reality", "giftflip.runner",
             "giftflip.live", "giftflip.ui", "giftflip.webapp", "giftflip.tunnel", "giftflip.bot",
-            "giftflip.profiles", "giftflip.settings", "giftflip.chart"):
+            "giftflip.profiles", "giftflip.settings", "giftflip.chart",
+            "giftflip.live_campaign", "giftflip.live_watchdog"):
     try:
         importlib.import_module(mod)
         check(f"import {mod}", True)
@@ -121,6 +122,8 @@ required = [
     "research/test_filters.py", "research/test_resilience.py", "research/test_hot_alerts.py",
     "research/test_risk_alerts.py", "research/test_chart.py", "research/test_model_speed.py",
     "research/test_universe.py", "research/test_floor_gap.py", "research/test_merged_tactics.py",
+    "research/test_live_campaign.py", "giftflip/live_campaign.py", "giftflip/live_watchdog.py",
+    "scripts/start_live_0154.ps1", "scripts/start_live_watchdog.ps1",
     "research/readiness.py", "research/bid_exit_scan.py",
     "research/offers_plan.py",
     "research/test_live.py", "research/test_ui.py",

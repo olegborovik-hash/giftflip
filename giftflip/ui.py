@@ -5,6 +5,7 @@ Money is shown in USD (Portals GRAM/USD course) with GRAM in parentheses.
 from __future__ import annotations
 
 import html
+import json
 import time
 
 from . import reality as reality_mod
@@ -389,6 +390,43 @@ def live_view(engine, ctx: dict | None = None) -> tuple[str, dict]:
         "2) Ключ в <code>.secrets/portals_partner_token.txt</code> (не в чат) → <code>partner_check.py</code>",
         "3) После активации: <code>python -m giftflip.live --candidates FILE --live --confirm</code>",
     ]
+    try:
+        from .live_campaign import STATE_FILE
+        if STATE_FILE.exists():
+            st = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            offers = list((st.get("offers") or {}).values())
+            positions = list((st.get("positions") or {}).values())
+            active = [o for o in offers if o.get("status") == "active"]
+            sold = [p for p in positions if p.get("status") == "sold"]
+            open_pos = [p for p in positions if p.get("status") not in ("sold", "closed_unconfirmed")]
+            realized = sum(float(p.get("pnl") or 0) for p in sold)
+            lines += [
+                "",
+                f"<b>Кампания: {esc(str(st.get('mode') or 'LIVE'))}</b>"
+                + (" · ⛔ STOPPED: " + esc(str(st.get("halt_reason"))[:80]) if st.get("halted") else
+                   " · ✅ завершена" if st.get("finalized") else " · 🟢 идёт"),
+                f"Бюджет {esc(str(st.get('budget') or '?'))} GRAM · офферы: "
+                f"{len(active)} активных / {len(offers)} всего · принято: "
+                f"{sum(1 for o in offers if o.get('status') == 'accepted')} · "
+                f"позиции: {len(open_pos)} откр. / {len(sold)} продано",
+                f"Реализовано: <b>{realized:+.2f} GRAM</b>"
+                + (f" · обновлено {time.strftime('%H:%M:%S', time.localtime(float(st['last_cycle_ts'])))}"
+                   if st.get("last_cycle_ts") else ""),
+            ]
+            for o in active[:5]:
+                lines.append(
+                    f"• оффер {esc(str(o.get('type')))} {esc(str(o.get('collection')))} "
+                    f"{esc(str(o.get('model') or ''))}/{esc(str(o.get('backdrop') or ''))} "
+                    f"бид {esc(str(o.get('bid')))} → цель {esc(str(o.get('target')))}"
+                )
+            for p in open_pos[:5]:
+                lines.append(
+                    f"• позиция {esc(str(p.get('collection')))} #{esc(str(p.get('number')))} "
+                    f"куплено {esc(str(p.get('cost')))} · выставлено {esc(str(p.get('listed_price')))} "
+                    f"({esc(str(p.get('status')))})"
+                )
+    except Exception:  # noqa: BLE001
+        pass
     return "\n".join(lines), _kb(NAV_BACK)
 
 

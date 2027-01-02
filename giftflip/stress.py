@@ -152,9 +152,10 @@ def format_stress(res: dict) -> str:
         cells = " ".join(
             f"{p['pnl']:>+10.2f}" for p in sc["by_capital"]
         )
+        avg_s = f"{sc['avg_ev']:>+7.2f}" if sc.get("avg_ev") is not None else f"{'n/a':>7}"
         lines.append(
             f"{sc['name'][:28]:28} {sc['slip']*100:>5.0f}% {sc['exit_cut']*100:>5.0f}% {sc['lam_k']:>5.2f} "
-            f"{sc['horizon_h']:>4.0f}ч {sc['avg_ev']:>+7.2f} {cells}"
+            f"{sc['horizon_h']:>4.0f}ч {avg_s} {cells}"
         )
     lines.append("")
     lines.append("P<капитал> — EV итогового PnL портфеля с учётом заморозки капитала, GRAM.")

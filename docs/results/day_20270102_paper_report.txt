@@ -1,0 +1,32 @@
+GIFTFLIP — PAPER-СИМУЛЯЦИЯ (реальных сделок нет)
+курс: 1 GRAM = $0.6709 = 56.24 ₽
+uptime: 582 мин | опросов: 1023 | коллекций: 16
+Сигналы: 0 {} | fill rate: -%
+  пропуски: {}
+Сделки (paper): 0 (открыто 0, закрыто 0)
+  ожидаемая прибыль на сделку: avg - (мед. -) GRAM | EV24: -
+  закрытые: avg - GRAM, винрейт -%, сумма 0.00 GRAM ($+0.00)
+  открытые (бумажная оценка по цели, НЕ реализовано): 0.00 GRAM ($+0.00)
+  лоты у флора: 3761 отслежено, 2485 ушло
+  открытые: mark<цели 0 из 0, в минусе 0
+
+Портфели по капиталу:
+       86 GRAM: сделок  0, equity 86.00 (57.70 $), realized +0.00, open 0 (+0.00), maxDD 0.00, return +0.00%
+
+коллекции (floor / VWAP24 / sales24 / listed / lam):
+  Creamy Bowl            floor   10.68 vwap   13.33 sales24  3938 listed  11308 lam 0.384
+  Vice Cream             floor    8.40 vwap    8.76 sales24  2942 listed   3302 lam 0.250
+  Chill Flame            floor    8.42 vwap    9.34 sales24  2828 listed   3123 lam 0.279
+  Lunar Snake            floor    8.40 vwap    8.68 sales24  2152 listed   1920 lam 0.208
+  Instant Ramen          floor    8.41 vwap    8.91 sales24  1804 listed   2159 lam 0.174
+  Lol Pop                floor    8.40 vwap    8.91 sales24  1750 listed   3434 lam 0.220
+  Ice Cream              floor    8.41 vwap   11.56 sales24  1370 listed   2784 lam 0.136
+  Snake Box              floor    8.38 vwap    9.00 sales24  1139 listed   1267 lam 0.139
+  Pool Float             floor    8.40 vwap   10.48 sales24  1029 listed   2245 lam 0.117
+  Myth Mask              floor   17.87 vwap   28.10 sales24   886 listed   3539 lam 0.090
+  Whip Cupcake           floor    8.39 vwap    9.78 sales24   883 listed   1532 lam 0.122
+  Xmas Stocking          floor    8.89 vwap   10.04 sales24   745 listed   1983 lam 0.163
+
+последние сделки:
+
+last error: IncompleteRead: IncompleteRead(40660 bytes read, 16937 more expected)

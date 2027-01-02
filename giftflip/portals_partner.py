@@ -126,6 +126,14 @@ class PortalsPartner:
             {"amount": amount, "nft_ids": list(nft_ids)},
         ) or {}
 
+    def collection_offers_best(self, items: list[dict]) -> list[dict]:
+        """Best active collection offer for each gift (collection_id, model, backdrop[, symbol]).
+        Read-only query (POST /collection-offers/best); returns aligned list with 'offer' or null."""
+        data = self._req("POST", "/collection-offers/best", {"items": list(items)[:100]}) or {}
+        if isinstance(data, dict):
+            return data.get("items", []) or []
+        return data or []
+
     # --- trading ---------------------------------------------------------
     def create_offer(self, nft_id: str, offer_price: str, expiration_days: int | None = 1) -> None:
         offer: dict = {"nft_id": nft_id, "offer_price": offer_price}

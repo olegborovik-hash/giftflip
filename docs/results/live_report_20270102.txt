@@ -1,0 +1,9 @@
+LIVE CAMPAIGN REPORT
+mode: LIVE  halted: False 
+budget: 17.0 GRAM  baseline: 67.67  final balance: 67.56  frozen: 0
+marked equity: 67.56  delta: -0.11
+offers: 11 {'cancelled': 6, 'closed_unfilled': 5}
+accepted: 0  sold: 0  open positions: 0
+realized PnL: 0.00 GRAM  fees est: 0.11 GRAM
+active offers at end: none
+open positions: none
